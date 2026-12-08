@@ -3,6 +3,9 @@
 /**
  * /product — catalogue management (add via modal prompts, stock, list, remove).
  * Also fires automatic restock alerts when stock is added.
+ *
+ * Starting Stock accepts `unlimited` (or inf/∞) → product.unlimited = true:
+ * store shows ∞, purchases never decrement.
  */
 
 const {
@@ -119,7 +122,7 @@ async function handleButton(interaction) {
     .addComponents(
       row('priceINR', 'Price (INR)', 'e.g. 199', TextInputStyle.Short, true),
       row('priceUSD', 'Price (USD)', 'e.g. 2.49', TextInputStyle.Short, true),
-      row('stock', 'Starting Stock', 'e.g. 10', TextInputStyle.Short, true)
+      row('stock', 'Starting Stock', 'e.g. 10 — or type "unlimited"', TextInputStyle.Short, true)
     );
   await interaction.showModal(modal);
 }
@@ -157,11 +160,13 @@ async function handleModal(interaction) {
 
     const priceINR = Number(interaction.fields.getTextInputValue('priceINR'));
     const priceUSD = Number(interaction.fields.getTextInputValue('priceUSD'));
-    const stock = Number.parseInt(interaction.fields.getTextInputValue('stock'), 10);
+    const stockRaw = interaction.fields.getTextInputValue('stock').trim();
+    const unlimited = /^(unlimited|inf|infinity|∞)$/i.test(stockRaw);
+    const stock = unlimited ? 0 : Number.parseInt(stockRaw, 10);
 
-    if (!isNumber(priceINR) || priceINR < 0 || !isNumber(priceUSD) || priceUSD < 0 || !Number.isInteger(stock) || stock < 0) {
+    if (!isNumber(priceINR) || priceINR < 0 || !isNumber(priceUSD) || priceUSD < 0 || (!unlimited && (!Number.isInteger(stock) || stock < 0))) {
       return interaction.reply({
-        embeds: [errorEmbed('Products', 'Invalid Numbers', 'Prices must be ≥ 0 and stock must be a whole number ≥ 0.')],
+        embeds: [errorEmbed('Products', 'Invalid Numbers', 'Prices must be ≥ 0 and stock must be a whole number ≥ 0 (or type "unlimited").')],
         flags: MessageFlags.Ephemeral,
       });
     }
@@ -176,6 +181,7 @@ async function handleModal(interaction) {
       priceINR: Math.round(priceINR * 100) / 100,
       priceUSD: Math.round(priceUSD * 100) / 100,
       stock,
+      ...(unlimited ? { unlimited: true } : {}),
       createdAt: Date.now(),
       createdBy: interaction.user.id,
     };
@@ -183,7 +189,7 @@ async function handleModal(interaction) {
     db.products.update((doc) => {
       doc.products.push(product);
     });
-    logger.info(`Product added: ${id} ${product.name} (stock ${stock})`);
+    logger.info(`Product added: ${id} ${product.name} (stock ${unlimited ? 'unlimited' : stock})`);
 
     if (stock > 0) await notifyRestock(interaction.guild, product, stock);
 
@@ -192,7 +198,7 @@ async function handleModal(interaction) {
         successEmbed(
           'Products',
           'Product Added',
-          `${DIVIDER}\n**ID:** \`${id}\`\n**Name:** ${product.name}\n**Nickname:** ${product.nickname}\n**Category:** ${product.category}\n**Price:** ₹${product.priceINR} / $${product.priceUSD}\n**Stock:** ${product.stock}`
+          `${DIVIDER}\n**ID:** \`${id}\`\n**Name:** ${product.name}\n**Nickname:** ${product.nickname}\n**Category:** ${product.category}\n**Price:** ₹${product.priceINR} / $${product.priceUSD}\n**Stock:** ${product.unlimited ? '∞ (unlimited)' : product.stock}`
         ),
       ],
       flags: MessageFlags.Ephemeral,
@@ -215,6 +221,14 @@ async function addStock(interaction, id, qty) {
   if (!Number.isInteger(qty) || qty <= 0) {
     return interaction.reply({
       embeds: [errorEmbed('Products', 'Invalid Quantity', 'Stock amount must be a positive whole number.')],
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+  if (product.unlimited) {
+    return interaction.reply({
+      embeds: [
+        successEmbed('Products', 'Unlimited Product', `**${product.name}** has **unlimited** stock — nothing to add.`),
+      ],
       flags: MessageFlags.Ephemeral,
     });
   }
@@ -256,7 +270,7 @@ async function listProducts(interaction) {
   const embed = baseEmbed('Products').setTitle(`${EMOJIS.gems} PRODUCT CATALOGUE — ${products.length}`);
   const lines = products.map(
     (p) =>
-      `▸ \`${p.id}\` **${p.name}** — ${p.category} — ₹${p.priceINR}/$${p.priceUSD} — stock \`${p.stock}\``
+      `▸ \`${p.id}\` **${p.name}** — ${p.category} — ₹${p.priceINR}/$${p.priceUSD} — stock \`${p.unlimited ? '∞' : p.stock}\``
   );
 
   // Chunk into ≤25 field-sized description blocks (max ~3500 chars per embed).

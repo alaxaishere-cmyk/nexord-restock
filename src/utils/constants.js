@@ -27,6 +27,27 @@ const PAYMENT_TERMS_IMAGE = 'payment-terms.png';
 const STORE_BANNER_IMAGE = 'store-banner.png';
 const DEPOSIT_IMAGE = 'deposit-banner.png';
 const VERIFY_BANNER_IMAGE = 'verify-banner.png';
+const LOGO_IMAGE = 'logo.png';
+
+/** Unicode emoji per free-text category (store directory list style). */
+const CATEGORY_EMOJI = {
+  Nitro: '⚡',
+  Gaming: '⭐',
+  Games: '🎮',
+  Streaming: '📺',
+  Badges: '🏅',
+  Premium: '💎',
+  Bundles: '🎁',
+  Others: '📦',
+  Other: '🛒',
+  'AI Tools': '🔹',
+};
+const DEFAULT_CATEGORY_EMOJI = '📦';
+
+/** Emoji for a product category — falls back to 📦 for unknown names. */
+function categoryEmoji(name) {
+  return CATEGORY_EMOJI[String(name || '').trim()] || DEFAULT_CATEGORY_EMOJI;
+}
 
 module.exports = {
   TERMS,
@@ -36,4 +57,8 @@ module.exports = {
   STORE_BANNER_IMAGE,
   DEPOSIT_IMAGE,
   VERIFY_BANNER_IMAGE,
+  LOGO_IMAGE,
+  CATEGORY_EMOJI,
+  DEFAULT_CATEGORY_EMOJI,
+  categoryEmoji,
 };

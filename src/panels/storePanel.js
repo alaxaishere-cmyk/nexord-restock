@@ -3,14 +3,19 @@
 /**
  * Auto-Buy Store panel (all interactions are EPHEMERAL to avoid channel spam).
  *
- * Flow:
- *   BUY PRODUCTS → Store Directory (stats, categories, select menu, pagination)
- *   → select product → Quantity modal → Payment buttons (UPI / LTC)
- *   → stock verified & decremented → private ticket `[Serial]-[Nick]-[Qty]x-[Payment]`
+ * Views (select menu navigates, buttons filter) — matches the reference
+ * Store Directory layout:
+ *   HOME  → tagline + guide + FX line + thin divider →
+ *           Live Catalogue Overview stats + Categories list + banner/logo
+ *   CAT   → one category's product list (select picks a product)
+ *   LIST  → All Items / In Stock Only flat views
+ *
+ * Flow: pick product → Quantity modal → Payment buttons (UPI / LTC)
+ *       → stock verified & decremented → private ticket [Serial]-[Nick]-[Qty]x-[Payment]
+ * Idle: a session untouched for 1h resets back to Home on the next interaction.
  */
 
 const {
-  EmbedBuilder,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -18,10 +23,19 @@ const {
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
-  PermissionFlagsBits, MessageFlags } = require('discord.js');
+  MessageFlags,
+} = require('discord.js');
 
 const db = require('../utils/database');
-const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER, attachImage } = require('../utils/embeds');
+const {
+  baseEmbed,
+  successEmbed,
+  errorEmbed,
+  colors,
+  DIVIDER,
+  attachImage,
+  attachThumbnail,
+} = require('../utils/embeds');
 const { EMOJIS } = require('../utils/emojis');
 const {
   TERMS,
@@ -29,18 +43,40 @@ const {
   DEFAULT_CATEGORY,
   PAYMENT_TERMS_IMAGE,
   STORE_BANNER_IMAGE,
+  LOGO_IMAGE,
+  categoryEmoji,
 } = require('../utils/constants');
+const { getUsdInr } = require('../utils/fx');
+const { storeUrl } = require('../utils/links');
 const ticketManager = require('../utils/ticketManager');
 const logger = require('../utils/logger');
 
-const PAGE_SIZE = 25;
+const PAGE_SIZE = 12; // products per page (select: Home + ≤12)
+const IDLE_MS = 60 * 60 * 1000; // 1h untouched → back to Home
+const THIN_DIVIDER = '─'.repeat(40);
+const HOME_GUIDE =
+  '→ Pick a category from the menu or browse quickly below *(returns to Home after 1h idle)*';
 
 /** Per-user directory state (ephemeral sessions). */
 const sessions = new Map();
 
 function getSession(userId) {
-  if (!sessions.has(userId)) sessions.set(userId, { page: 0, category: 'All' });
+  if (!sessions.has(userId)) {
+    sessions.set(userId, { view: 'home', category: null, page: 0, lastActive: Date.now() });
+  }
   return sessions.get(userId);
+}
+
+/** Session with the 1h-idle → Home reset applied before routing. */
+function touch(userId) {
+  const state = getSession(userId);
+  if (Date.now() - state.lastActive > IDLE_MS) {
+    state.view = 'home';
+    state.category = null;
+    state.page = 0;
+  }
+  state.lastActive = Date.now();
+  return state;
 }
 
 /* ------------------------------------------------------------ helpers */
@@ -62,79 +98,111 @@ function getCategories(products) {
   return cats;
 }
 
-function statsFields(products) {
-  const totalStock = products.reduce((sum, p) => sum + (p.stock || 0), 0);
-  const speed = db.config.load().deliverySpeed || 'Instant';
-  return [
-    { name: `${EMOJIS.nitro} Active Products`, value: `\`${products.length}\``, inline: true },
-    { name: `${EMOJIS.gems} Total Stock`, value: `\`${totalStock}\``, inline: true },
-    { name: `${EMOJIS.legend} Delivery`, value: `\`${speed}\``, inline: true },
-  ];
+/** Price display: whole numbers drop decimals, fractions keep 2 (₹5.20, $0.05). */
+function fmt(n) {
+  const num = Number(n) || 0;
+  return Number.isInteger(num) ? String(num) : num.toFixed(2);
 }
 
-/* ------------------------------------------------------- directory view */
+/** Ref semantics: Unlimited is counted separately from Ready/OOS. */
+function catalogueStats(products) {
+  let ready = 0;
+  let oos = 0;
+  let unlimited = 0;
+  for (const p of products) {
+    if (p.unlimited) unlimited += 1;
+    else if (p.stock > 0) ready += 1;
+    else oos += 1;
+  }
+  return { total: products.length, ready, oos, unlimited };
+}
 
-function buildDirectory(state) {
-  const products = allProducts();
-  const cats = ['All', ...getCategories(products)].slice(0, 5);
-  if (!cats.includes(state.category)) state.category = 'All';
+/** Join lines under Discord's 1024-char field cap, appending … on cut. */
+function joinCapped(lines, limit = 1000) {
+  const out = [];
+  let len = 0;
+  for (const line of lines) {
+    if (len + line.length + 1 > limit) break;
+    out.push(line);
+    len += line.length + 1;
+  }
+  if (out.length < lines.length) out.push('…');
+  return out.join('\n');
+}
 
-  const filtered =
-    state.category === 'All' ? products : products.filter((p) => (p.category || '') === state.category);
+/** `🔹 AI Tools — \`1\` items (\`0\` ready) • from \`$1 / ₹104\`` */
+function categoryLines(products, cats) {
+  const lines = [];
+  for (const c of cats) {
+    const items = products.filter((p) => (p.category || '') === c);
+    if (!items.length) continue;
+    const ready = items.filter((p) => !p.unlimited && p.stock > 0).length;
+    const cheapest = items.reduce((min, p) => (p.priceINR < min.priceINR ? p : min), items[0]);
+    lines.push(
+      `${categoryEmoji(c)} ${c} — \`${items.length}\` items (\`${ready}\` ready) • from \`$${fmt(cheapest.priceUSD)} / ₹${fmt(cheapest.priceINR)}\``
+    );
+  }
+  return joinCapped(lines);
+}
 
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  state.page = Math.min(Math.max(0, state.page), pageCount - 1);
-  const slice = filtered.slice(state.page * PAGE_SIZE, (state.page + 1) * PAGE_SIZE);
-
-  const embed = baseEmbed('Store')
-    .setTitle(`${EMOJIS.cart} STORE DIRECTORY`)
-    .setDescription(
-      `${DIVIDER}\n` +
-        `${EMOJIS.shine} Premium catalogue — check out **instantly**.\n` +
-        `${EMOJIS.tick} Category **${state.category}**  •  Page **${state.page + 1}/${pageCount}**\n` +
-        `${DIVIDER}`
-    )
-    .addFields(statsFields(products));
-
-  const files = [];
-  const banner = attachImage(embed, STORE_BANNER_IMAGE);
-  if (banner) files.push(banner);
-
-  // Row 1 — category filter
-  const catRow = new ActionRowBuilder().addComponents(
-    cats.map((c) =>
-      new ButtonBuilder()
-        .setCustomId(`store:cat:${c}`)
-        .setLabel(c)
-        .setStyle(c === state.category ? ButtonStyle.Primary : ButtonStyle.Secondary)
-        .setDisabled(c === state.category)
+/** `▸ **Name** — \`₹5 / $0.05\` — \`× 3\`` (∞ for unlimited) */
+function productLines(list) {
+  return joinCapped(
+    list.map(
+      (p) =>
+        `▸ **${p.name}** — \`₹${fmt(p.priceINR)} / $${fmt(p.priceUSD)}\` — ${p.unlimited ? '`∞`' : `\`× ${p.stock}\``}`
     )
   );
+}
 
-  // Row 2 — product select menu (max 25/page)
-  const select = new StringSelectMenuBuilder()
-    .setCustomId('store:pick')
-    .setPlaceholder(
-      slice.length ? `Select a product (${filtered.length} available)` : 'No products in this category'
-    )
-    .setMinValues(1)
-    .setMaxValues(1);
+/** Shared chrome: bold tagline + guide line + payments & live FX + thin divider. */
+async function directoryDescription(guideLine) {
+  const fx = await getUsdInr();
+  return (
+    `**Live Synced Catalogue • Instant Auto-Delivery**\n` +
+    `${guideLine}\n` +
+    `Payments via UPI (INR), Litecoin & Crypto · Live FX: \`1 USD = ₹${fx.toFixed(2)}\`\n` +
+    THIN_DIVIDER
+  );
+}
 
-  if (slice.length) {
-    select.addOptions(
-      slice.map((p) => ({
-        label: String(p.name).slice(0, 100),
-        description: `₹${p.priceINR} • Stock: ${p.stock}`.slice(0, 100),
-        value: p.id,
-      }))
-    );
-  } else {
-    select.setDisabled(true).addOptions([{ label: 'No products available', value: '__none__' }]);
-  }
-  const selectRow = new ActionRowBuilder().addComponents(select);
+function homeOption() {
+  return {
+    label: 'Home Page (Store Directory)',
+    value: 'home',
+    emoji: { name: '👑' },
+    description: 'Back to the store overview',
+  };
+}
 
-  // Row 3 — deposit + pagination
-  const navRow = new ActionRowBuilder().addComponents(
+/** Ref button row: All Products · In Stock Only · All Items · Open Store ↗ */
+function viewButtons(guild) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('store:view:home')
+      .setLabel('All Products')
+      .setStyle(ButtonStyle.Primary)
+      .setEmoji('📦'),
+    new ButtonBuilder()
+      .setCustomId('store:view:stock')
+      .setLabel('In Stock Only')
+      .setStyle(ButtonStyle.Success)
+      .setEmoji('✅'),
+    new ButtonBuilder()
+      .setCustomId('store:view:all')
+      .setLabel('All Items')
+      .setStyle(ButtonStyle.Secondary)
+      .setEmoji('🧾'),
+    new ButtonBuilder()
+      .setLabel('Open Store')
+      .setURL(storeUrl(guild))
+      .setStyle(ButtonStyle.Link)
+      .setEmoji('🛒')
+  );
+}
+
+function navButtons(state) {
+  return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId('store:deposit')
       .setLabel('Deposit Balance')
@@ -149,21 +217,164 @@ function buildDirectory(state) {
       .setCustomId('store:page:next')
       .setLabel('Next ▸')
       .setStyle(ButtonStyle.Secondary)
-      .setDisabled(state.page >= pageCount - 1),
+      .setDisabled(state.page >= (state.pageCount || 1) - 1),
     new ButtonBuilder()
-      .setCustomId('store:page:home')
+      .setCustomId('store:view:home')
       .setLabel('⌂ Home')
       .setStyle(ButtonStyle.Secondary)
-      .setEmoji(EMOJIS.standard)
+      .setEmoji('🏠')
   );
+}
 
-  return { embeds: [embed], components: [catRow, selectRow, navRow], files };
+function withMedia(embed) {
+  const files = [];
+  const thumb = attachThumbnail(embed, LOGO_IMAGE);
+  if (thumb) files.push(thumb);
+  const banner = attachImage(embed, STORE_BANNER_IMAGE);
+  if (banner) files.push(banner);
+  return files;
+}
+
+/* ------------------------------------------------------- directory view */
+
+/** HOME — exact reference layout: overview stats + categories + 2 rows. */
+async function buildHome(state, guild) {
+  const products = allProducts();
+  const cats = getCategories(products);
+  const s = catalogueStats(products);
+
+  const embed = baseEmbed('Store')
+    .setTitle('👑 Nexord | Store Directory')
+    .setDescription(await directoryDescription(HOME_GUIDE))
+    .addFields(
+      {
+        name: '📊 Live Catalogue Overview',
+        value: `📦 Total Products: \`${s.total}\`　　✅ Ready: \`${s.ready}\`　　⚡ Unlimited: \`${s.unlimited}\`　　🕐 OOS: \`${s.oos}\``,
+      },
+      {
+        name: '🗂️ Categories',
+        value: cats.length
+          ? categoryLines(products, cats)
+          : '_No products yet — add some with `/product`._',
+      }
+    );
+
+  const files = withMedia(embed);
+
+  const options = [homeOption()];
+  for (const c of cats.slice(0, 22)) {
+    const count = products.filter((p) => (p.category || '') === c).length;
+    options.push({
+      label: c.slice(0, 100),
+      value: `cat:${c}`.slice(0, 100),
+      emoji: { name: categoryEmoji(c) },
+      description: `${count} items`.slice(0, 100),
+    });
+  }
+  options.push({
+    label: 'Deposit Balance',
+    value: 'deposit',
+    emoji: { name: '💰' },
+    description: 'Top up your wallet',
+  });
+
+  const select = new StringSelectMenuBuilder()
+    .setCustomId('store:pick')
+    .setPlaceholder('👑 Home Page (Store Directory)')
+    .setMinValues(1)
+    .setMaxValues(1)
+    .addOptions(options);
+
+  return {
+    embeds: [embed],
+    components: [new ActionRowBuilder().addComponents(select), viewButtons(guild)],
+    files,
+  };
+}
+
+/** CAT / LIST views — product browse + select-to-buy + nav row. */
+async function buildList(state, guild) {
+  const products = allProducts();
+  let list;
+  let fieldName;
+  let placeholder;
+  let viewLabel;
+
+  if (state.view === 'category' && state.category) {
+    list = products.filter((p) => (p.category || '') === state.category);
+    fieldName = `${categoryEmoji(state.category)} ${state.category}`;
+    placeholder = `${state.category} — select a product`;
+    viewLabel = `**${state.category}**`;
+  } else if (state.view === 'stock') {
+    list = products.filter((p) => p.unlimited || p.stock > 0);
+    fieldName = '✅ In Stock Only';
+    placeholder = 'In Stock Only — select a product';
+    viewLabel = '**In Stock Only**';
+  } else {
+    state.view = 'all';
+    list = products;
+    fieldName = '🧾 All Items';
+    placeholder = 'All Items — select a product';
+    viewLabel = '**All Items**';
+  }
+
+  const pageCount = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  state.page = Math.min(Math.max(0, state.page), pageCount - 1);
+  state.pageCount = pageCount;
+  const slice = list.slice(state.page * PAGE_SIZE, (state.page + 1) * PAGE_SIZE);
+
+  const embed = baseEmbed('Store')
+    .setTitle('👑 Nexord | Store Directory')
+    .setDescription(
+      await directoryDescription(
+        `→ Viewing ${viewLabel} • \`${list.length}\` items • Page **${state.page + 1}/${pageCount}** *(returns to Home after 1h idle)*`
+      )
+    )
+    .addFields({
+      name: fieldName,
+      value: slice.length ? productLines(slice) : '_Nothing here yet — add products with `/product`._',
+    });
+
+  const files = withMedia(embed);
+
+  const options = [homeOption()];
+  for (const p of slice) {
+    options.push({
+      label: String(p.name).slice(0, 100),
+      value: String(p.id).slice(0, 100),
+      emoji: { name: categoryEmoji(p.category) },
+      description: `₹${fmt(p.priceINR)} • ${p.unlimited ? 'stock ∞' : `stock ${p.stock}`}`.slice(0, 100),
+    });
+  }
+  if (!slice.length) {
+    options.push({ label: 'No products available', value: '__none__', description: 'Try another view' });
+  }
+
+  const select = new StringSelectMenuBuilder()
+    .setCustomId('store:pick')
+    .setPlaceholder(placeholder.slice(0, 150))
+    .setMinValues(1)
+    .setMaxValues(1)
+    .addOptions(options);
+
+  return {
+    embeds: [embed],
+    components: [
+      new ActionRowBuilder().addComponents(select),
+      viewButtons(guild),
+      navButtons(state),
+    ],
+    files,
+  };
 }
 
 async function sendDirectory(interaction, patch = {}) {
-  const state = getSession(interaction.user.id);
+  const state = touch(interaction.user.id);
   Object.assign(state, patch);
-  const payload = buildDirectory(state);
+  const payload =
+    state.view === 'home'
+      ? await buildHome(state, interaction.guild)
+      : await buildList(state, interaction.guild);
   payload.flags = MessageFlags.Ephemeral;
 
   if (interaction.deferred || interaction.replied) return interaction.editReply(payload);
@@ -180,7 +391,7 @@ async function askQuantity(interaction, productId) {
       flags: MessageFlags.Ephemeral,
     });
   }
-  if (product.stock <= 0) {
+  if (!product.unlimited && product.stock <= 0) {
     return interaction.reply({
       embeds: [errorEmbed('Store', 'Out of Stock', `**${product.name}** is currently out of stock.`)],
       flags: MessageFlags.Ephemeral,
@@ -195,7 +406,7 @@ async function askQuantity(interaction, productId) {
         new TextInputBuilder()
           .setCustomId('qty')
           .setLabel('Quantity')
-          .setPlaceholder(`How many? (stock: ${product.stock})`)
+          .setPlaceholder(`How many? (${product.unlimited ? 'unlimited stock' : `stock: ${product.stock}`})`)
           .setStyle(TextInputStyle.Short)
           .setValue('1')
           .setRequired(true)
@@ -264,7 +475,7 @@ async function completePurchase(interaction, method, productId, qty) {
     });
   }
 
-  // --- Atomically verify + decrement stock -----------------------------
+  // --- Atomically verify + decrement stock (unlimited never decrements) ---
   let ok = true;
   try {
     db.products.update((doc) => {
@@ -273,11 +484,11 @@ async function completePurchase(interaction, method, productId, qty) {
         ok = false;
         return;
       }
-      if (p.stock < qty) {
+      if (!p.unlimited && p.stock < qty) {
         ok = false;
         return;
       }
-      p.stock -= qty;
+      if (!p.unlimited) p.stock -= qty;
     });
   } catch (err) {
     logger.error('Stock decrement failed', err);
@@ -314,7 +525,7 @@ async function completePurchase(interaction, method, productId, qty) {
     logger.error('Ticket channel creation failed — restocking', err);
     db.products.update((doc) => {
       const p = doc.products.find((x) => x.id === productId);
-      if (p) p.stock += qty;
+      if (p && !p.unlimited) p.stock += qty;
     });
     return interaction.editReply({
       embeds: [errorEmbed('Store', 'Order Failed', 'Could not create your ticket. Stock was refunded. Please try again.')],
@@ -362,7 +573,7 @@ async function completePurchase(interaction, method, productId, qty) {
   }
 
   const bannerName =
-    (product.banner && /^[\w\-.]+\.(png|jpg|jpeg|webp|gif)$/i.test(product.banner) && product.banner) ||
+    (product.banner && /^[\w\-]+\.(png|jpg|jpeg|webp|gif)$/i.test(product.banner) && product.banner) ||
     CATEGORY_BANNERS[product.category] ||
     DEFAULT_CATEGORY;
   const files = [];
@@ -411,22 +622,50 @@ async function handleButton(interaction) {
 
   switch (action) {
     case 'open':
-      return sendDirectory(interaction, { page: 0 });
+      return sendDirectory(interaction, { view: 'home', category: null, page: 0 });
+
+    case 'view': {
+      const v = parts[2];
+      if (v === 'home') return sendDirectory(interaction, { view: 'home', category: null, page: 0 });
+      return sendDirectory(interaction, {
+        view: v === 'stock' ? 'stock' : 'all',
+        category: null,
+        page: 0,
+      });
+    }
 
     case 'cat':
-      return sendDirectory(interaction, { category: parts.slice(2).join(':'), page: 0 });
+      return sendDirectory(interaction, { view: 'category', category: parts.slice(2).join(':'), page: 0 });
 
     case 'page': {
-      const state = getSession(interaction.user.id);
+      if (parts[2] === 'home') {
+        return sendDirectory(interaction, { view: 'home', category: null, page: 0 });
+      }
+      const state = touch(interaction.user.id);
       if (parts[2] === 'prev') state.page -= 1;
-      else if (parts[2] === 'next') state.page += 1;
-      else state.page = 0;
+      else state.page += 1;
       return sendDirectory(interaction, {});
     }
 
     case 'deposit': {
       const depositPanel = require('./depositPanel');
       return depositPanel.send(interaction);
+    }
+
+    case 'notify': {
+      const productId = parts[2];
+      const { toggleNotify } = require('../utils/restock');
+      const product = allProducts().find((p) => p.id === productId);
+      const label = product ? product.name : productId;
+      const state = toggleNotify(productId, interaction.user.id);
+      return interaction.reply({
+        embeds: [
+          state === 'on'
+            ? successEmbed('Restock', 'Notifications Enabled', `🔔 You'll get pinged when **${label}** restocks.`)
+            : successEmbed('Restock', 'Notifications Disabled', `🔕 You won't be pinged for **${label}** anymore.`),
+        ],
+        flags: MessageFlags.Ephemeral,
+      });
     }
 
     case 'pay': {
@@ -442,14 +681,19 @@ async function handleButton(interaction) {
 /* ----------------------------------------------------- router: select */
 
 async function handleSelect(interaction) {
-  const productId = interaction.values?.[0];
-  if (!productId || productId === '__none__') {
+  const value = interaction.values && interaction.values[0];
+  if (!value || value === '__none__') {
     return interaction.reply({
       embeds: [errorEmbed('Store', 'Nothing Selected', 'Pick a product from the list.')],
       flags: MessageFlags.Ephemeral,
     });
   }
-  return askQuantity(interaction, productId);
+  if (value === 'home') return sendDirectory(interaction, { view: 'home', category: null, page: 0 });
+  if (value === 'deposit') return require('./depositPanel').send(interaction);
+  if (value.startsWith('cat:')) {
+    return sendDirectory(interaction, { view: 'category', category: value.slice(4), page: 0 });
+  }
+  return askQuantity(interaction, value);
 }
 
 /* ------------------------------------------------------ router: modal */
@@ -474,7 +718,7 @@ async function handleModal(interaction) {
       flags: MessageFlags.Ephemeral,
     });
   }
-  if (qty > product.stock) {
+  if (!product.unlimited && qty > product.stock) {
     return interaction.reply({
       embeds: [errorEmbed('Store', 'Not Enough Stock', `Only **${product.stock}** available.`)],
       flags: MessageFlags.Ephemeral,
@@ -486,7 +730,7 @@ async function handleModal(interaction) {
 
 /** Entry point used by /catalog — fresh directory view. */
 async function open(interaction) {
-  return sendDirectory(interaction, { page: 0, category: 'All' });
+  return sendDirectory(interaction, { view: 'home', category: null, page: 0 });
 }
 
 module.exports = { open, handleButton, handleSelect, handleModal, sendDirectory };
