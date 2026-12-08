@@ -17,7 +17,7 @@
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
-const { spawnSync, spawn } = require('child_process');
+const { spawnSync } = require('child_process');
 
 const ROOT = __dirname;
 const ENV_PATH = path.join(ROOT, '.env');
@@ -92,11 +92,16 @@ async function main() {
   // ---- 5. Register slash commands ----------------------------------------
   runSync('node', ['src/utils/deployCommands.js'], 'Slash command deployment');
 
-  // ---- 6. Start the bot ---------------------------------------------------
-  console.log('\n🚀 Starting Nexord Digital... (Ctrl+C to stop)\n');
-  const isWin = process.platform === 'win32';
-  const child = spawn(isWin ? 'npm.cmd' : 'npm', ['start'], { stdio: 'inherit', cwd: ROOT, shell: isWin });
-  child.on('exit', (code) => process.exit(code || 0));
+  // ---- 6. Start the bot in the BACKGROUND (terminal stays free) --------
+  finished = true;
+  rl.close();
+  console.log('\n🚀 Starting Nexord Digital in the background...\n');
+  const result = spawnSync('node', ['scripts/daemon.js', 'start'], { stdio: 'inherit', cwd: ROOT });
+  console.log('\n✔ Setup complete. Your terminal is free — bot keeps running.');
+  console.log('  • Watch logs : tail -f logs/stdout.log');
+  console.log('  • Stop bot   : npm run stop');
+  console.log('  • Restart bot: npm run restart');
+  process.exit(result.status || 0);
 }
 
 main().catch((err) => {

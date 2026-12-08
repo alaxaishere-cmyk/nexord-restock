@@ -49,10 +49,18 @@ The setup wizard will:
 ## 🖥️ Running 24/7 on a VPS
 
 ```bash
-npm start              # plain node
-# or, recommended:
-pm2 start src/index.js --name nexord-digital && pm2 save && pm2 startup
+npm run daemon         # ✅ start in BACKGROUND — terminal stays free
+npm run stop           # stop the background bot
+npm run restart        # stop + start
+tail -f logs/stdout.log  # watch live logs
 ```
+
+> `npm run daemon` detaches the bot (PID stored in `.bot.pid`), so you can keep
+> using your terminal for other commands. `npm run setup` does the same thing
+> automatically at the end of installation.
+>
+// alternative: pm2
+> `pm2 start src/index.js --name nexord-digital && pm2 save && pm2 startup`
 
 Other scripts:
 
