@@ -5,7 +5,7 @@
  * UPI / LTC → private "Deposit" ticket channel + ping.
  */
 
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
 
 const db = require('../utils/database');
 const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER, attachImage } = require('../utils/embeds');
@@ -51,13 +51,13 @@ async function send(interaction) {
       .setEmoji(EMOJIS.cart)
   );
 
-  const payload = { embeds: [embed], components: [row], files, ephemeral: true };
+  const payload = { embeds: [embed], components: [row], files, flags: MessageFlags.Ephemeral };
   if (interaction.deferred || interaction.replied) return interaction.editReply(payload);
   return interaction.reply(payload);
 }
 
 async function openDepositTicket(interaction, method) {
-  await interaction.deferReply({ ephemeral: true });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const cfg = db.config.load();
   const serial = db.formatSerial(db.nextSerial());

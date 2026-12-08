@@ -1,3 +1,4 @@
+const { MessageFlags } = require('discord.js');
 'use strict';
 
 /**
@@ -19,7 +20,7 @@ module.exports = {
         if (!command) {
           return interaction.reply({
             embeds: [errorEmbed('System', 'Unknown Command', 'This command is not registered.')],
-            ephemeral: true,
+            flags: MessageFlags.Ephemeral,
           });
         }
         await command.execute(interaction);
@@ -38,10 +39,12 @@ module.exports = {
             return await require('../panels/builderPanel').handleButton(interaction);
           case 'ticket':
             return await require('../utils/ticketManager').handleButton(interaction);
+          case 'product':
+            return await require('../commands/Admin/product').handleButton(interaction);
           default:
             return interaction.reply({
               embeds: [errorEmbed('System', 'Unknown Button', 'This button is not handled.')],
-              ephemeral: true,
+              flags: MessageFlags.Ephemeral,
             });
         }
       }
@@ -53,7 +56,7 @@ module.exports = {
         if (ns === 'help') return await require('../commands/Utility/help').handleSelect(interaction);
         return interaction.reply({
           embeds: [errorEmbed('System', 'Unknown Menu', 'This menu is not handled.')],
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
       }
 
@@ -72,7 +75,7 @@ module.exports = {
           default:
             return interaction.reply({
               embeds: [errorEmbed('System', 'Unknown Modal', 'This modal is not handled.')],
-              ephemeral: true,
+              flags: MessageFlags.Ephemeral,
             });
         }
       }
@@ -80,7 +83,7 @@ module.exports = {
       logger.error(`Interaction failed (user=${interaction.user?.id}, id=${interaction.customId || interaction.commandName})`, err);
       const payload = {
         embeds: [errorEmbed('System', 'Something Broke', 'An error occurred while processing that. Please try again.')],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       };
       try {
         if (interaction.deferred || interaction.replied) await interaction.followUp(payload);

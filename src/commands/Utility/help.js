@@ -11,24 +11,16 @@ const {
   SlashCommandBuilder,
   ActionRowBuilder,
   StringSelectMenuBuilder,
-  PermissionFlagsBits,
-} = require('discord.js');
+  PermissionFlagsBits, MessageFlags } = require('discord.js');
 
 const { baseEmbed, colors, DIVIDER, attachThumbnail } = require('../../utils/embeds');
-const { EMOJIS } = require('../../utils/emojis');
+const { EMOJIS, emojiObj } = require('../../utils/emojis');
 const { STORE_BANNER_IMAGE } = require('../../utils/constants');
 
 const CATEGORY_EMOJI = {
   Admin: EMOJIS.tick,
   Store: EMOJIS.cart,
   Utility: EMOJIS.ticket,
-};
-
-const OPTION_EMOJI = {
-  overview: { name: 'shine', id: '1579826737187913830' },
-  Admin: { name: 'tick', id: '1579826778145296404' },
-  Store: { name: 'cart', id: '1579826733895524383' },
-  Utility: { name: 'ticket', id: '1579826774953435197' },
 };
 
 function byCategory(client) {
@@ -57,25 +49,25 @@ function menuRow() {
           label: 'Overview',
           value: 'overview',
           description: 'Quick start & category index',
-          emoji: OPTION_EMOJI.overview,
+          emoji: emojiObj('shine'),
         },
         {
           label: 'Admin',
           value: 'Admin',
           description: 'Store, products, restock, UPI, builders',
-          emoji: OPTION_EMOJI.Admin,
+          emoji: emojiObj('tick'),
         },
         {
           label: 'Store',
           value: 'Store',
           description: 'Catalogue, deposits & wallet',
-          emoji: OPTION_EMOJI.Store,
+          emoji: emojiObj('cart'),
         },
         {
           label: 'Utility',
           value: 'Utility',
           description: 'Tickets, ping & help',
-          emoji: OPTION_EMOJI.Utility,
+          emoji: emojiObj('ticket'),
         },
       ])
   );
@@ -122,7 +114,7 @@ function overviewPayload(client) {
     inline: false,
   });
 
-  return { embeds: [embed], components: [menuRow()], files, ephemeral: true };
+  return { embeds: [embed], components: [menuRow()], files, flags: MessageFlags.Ephemeral };
 }
 
 function categoryPayload(client, category) {
@@ -145,7 +137,7 @@ function categoryPayload(client, category) {
   const thumb = attachThumbnail(embed, STORE_BANNER_IMAGE);
   if (thumb) files.push(thumb);
 
-  return { embeds: [embed], components: [menuRow()], files, ephemeral: true };
+  return { embeds: [embed], components: [menuRow()], files, flags: MessageFlags.Ephemeral };
 }
 
 function payloadFor(client, page) {
@@ -176,7 +168,7 @@ module.exports = {
 
   async messageExecute(message) {
     const payload = overviewPayload(message.client);
-    delete payload.ephemeral;
+    delete payload.flags; // messages can't be ephemeral
     return message.reply(payload);
   },
 };

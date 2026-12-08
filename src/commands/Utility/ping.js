@@ -2,7 +2,7 @@
 
 /** /ping — latency & health check. */
 
-const { SlashCommandBuilder } = require('discord.js');
+const { SlashCommandBuilder, MessageFlags } = require('discord.js');
 const { baseEmbed, colors, DIVIDER } = require('../../utils/embeds');
 const { EMOJIS } = require('../../utils/emojis');
 
@@ -13,7 +13,7 @@ module.exports = {
   data: new SlashCommandBuilder().setName('ping').setDescription('Check bot latency and health'),
 
   async execute(interaction) {
-    const sent = await interaction.reply({ content: 'Pinging…', fetchReply: true, ephemeral: true });
+    const sent = await interaction.reply({ content: 'Pinging…', fetchReply: true, flags: MessageFlags.Ephemeral });
     const roundtrip = sent.createdTimestamp - interaction.createdTimestamp;
     return interaction.editReply({
       embeds: [

@@ -4,7 +4,7 @@
  * /restock — configure the automatic restock alert channel.
  */
 
-const { SlashCommandBuilder, PermissionFlagsBits, ChannelType } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, ChannelType, MessageFlags } = require('discord.js');
 
 const db = require('../../utils/database');
 const { baseEmbed, successEmbed, errorEmbed, DIVIDER } = require('../../utils/embeds');
@@ -15,7 +15,7 @@ async function setChannel(interaction, channel) {
   if (channel.type !== ChannelType.GuildText && !channel.isTextBased()) {
     return interaction.reply({
       embeds: [errorEmbed('Restock', 'Invalid Channel', 'Pick a text channel.')],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
   db.config.update((cfg) => {
@@ -30,7 +30,7 @@ async function setChannel(interaction, channel) {
         `New stock alerts will ping \`@here\` in <#${channel.id}>.${DIVIDER}Try it: \`/product stock\``
       ),
     ],
-    ephemeral: true,
+    flags: MessageFlags.Ephemeral,
   });
 }
 
@@ -68,7 +68,7 @@ module.exports = {
                 : `${DIVIDER}\n_${EMOJIS.caution} Not configured yet — \`/restock set #channel\`._`
             ),
         ],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
 
@@ -79,7 +79,7 @@ module.exports = {
     });
     return interaction.reply({
       embeds: [successEmbed('Restock', 'Disabled', 'Restock alerts have been turned off.')],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   },
 
@@ -91,7 +91,7 @@ module.exports = {
     const channel = message.mentions.channels.first();
     if (sub === 'set') {
       if (!channel) return message.reply({ embeds: [errorEmbed('Restock', 'Usage', '`!restock set #channel`')] });
-      return setChannel({ ...wrap(message), reply: (p) => message.reply(p) }, channel);
+      return setChannel({ ...wrap(message), reply: (p) => { const { flags, ephemeral, ...rest } = p || {}; return message.reply(rest); } }, channel);
     }
     if (sub === 'clear') {
       db.config.update((c) => {
@@ -116,6 +116,6 @@ function wrap(message) {
     user: message.author,
     member: message.member,
     client: message.client,
-    reply: (p) => message.reply(p),
+    reply: (p) => { const { flags, ephemeral, ...rest } = p || {}; return message.reply(rest); },
   };
 }

@@ -15,8 +15,7 @@ const {
   ButtonStyle,
   ModalBuilder,
   TextInputBuilder,
-  TextInputStyle,
-} = require('discord.js');
+  TextInputStyle, MessageFlags } = require('discord.js');
 
 const { baseEmbed, errorEmbed, colors, DIVIDER } = require('../utils/embeds');
 const { EMOJIS } = require('../utils/emojis');
@@ -202,7 +201,7 @@ async function open(interaction, type) {
   return interaction.reply({
     embeds: [welcomeEmbed(type), baseEmbed('Builder').setDescription(statusLine(session.data))],
     components: panelComponents(session.data),
-    ephemeral: true,
+    flags: MessageFlags.Ephemeral,
   });
 }
 
@@ -291,7 +290,7 @@ async function askButtons(interaction) {
 function replyExpired(interaction) {
   return interaction.reply({
     embeds: [errorEmbed('Builder', 'Session Expired', 'Your 10-minute session ended. Run `/embed` or `/announce` again.')],
-    ephemeral: true,
+    flags: MessageFlags.Ephemeral,
   });
 }
 
@@ -302,7 +301,7 @@ async function refreshPanel(interaction, session, note) {
   const payload = {
     embeds: [welcomeEmbed(session.type), status],
     components: panelComponents(session.data),
-    ephemeral: true,
+    flags: MessageFlags.Ephemeral,
   };
   if (interaction.deferred || interaction.replied) return interaction.editReply(payload);
   return interaction.reply(payload);
@@ -338,7 +337,7 @@ async function handleButton(interaction) {
         }),
       ],
       components: buildLinkRows(session.data.buttons),
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
 
@@ -347,7 +346,7 @@ async function handleButton(interaction) {
     if (!channel || !channel.isTextBased()) {
       return interaction.reply({
         embeds: [errorEmbed('Builder', 'Channel Missing', 'I can no longer send to that channel.')],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
     const mentions = [];
@@ -369,7 +368,7 @@ async function handleButton(interaction) {
           .setTitle('✅ Sent')
           .setDescription(`Your message was delivered to <#${channel.id}>.`),
       ],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
 
@@ -377,7 +376,7 @@ async function handleButton(interaction) {
     endSession(interaction);
     return interaction.reply({
       embeds: [baseEmbed('Builder').setColor(colors.error).setTitle('🗑️ Builder cancelled.')],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
 
@@ -399,7 +398,7 @@ async function handleModal(interaction) {
       if (value && !parseColor(value)) {
         return interaction.reply({
           embeds: [errorEmbed('Builder', 'Invalid Color', 'Use a hex color like `#f1c40f`.')],
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
       }
       if (value) session.data.color = value;
@@ -407,7 +406,7 @@ async function handleModal(interaction) {
       if (value && !/^https?:\/\//i.test(value)) {
         return interaction.reply({
           embeds: [errorEmbed('Builder', 'Invalid URL', 'Must start with `http://` or `https://`.')],
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
       }
       session.data[field] = value;
@@ -430,7 +429,7 @@ async function handleModal(interaction) {
     if (fields.length > 25) {
       return interaction.reply({
         embeds: [errorEmbed('Builder', 'Too Many Fields', 'Maximum 25 fields allowed.')],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
     session.data.fields = fields;
@@ -449,7 +448,7 @@ async function handleModal(interaction) {
       if (!/^https?:\/\//i.test(url)) {
         return interaction.reply({
           embeds: [errorEmbed('Builder', 'Invalid Button URL', `URL must start with http(s):// — check **${label}**.`)],
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
       }
       buttons.push({ label, url, style: styleMap[(styleRaw || 'grey').toLowerCase()] || ButtonStyle.Secondary });
@@ -457,7 +456,7 @@ async function handleModal(interaction) {
     if (buttons.length > 5) {
       return interaction.reply({
         embeds: [errorEmbed('Builder', 'Too Many Buttons', 'Maximum 5 buttons allowed (Discord limit).')],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
     session.data.buttons = buttons;

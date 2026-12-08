@@ -9,8 +9,7 @@ const {
   PermissionFlagsBits,
   ActionRowBuilder,
   ButtonBuilder,
-  ButtonStyle,
-} = require('discord.js');
+  ButtonStyle, MessageFlags } = require('discord.js');
 
 const db = require('../../utils/database');
 const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER, attachImage } = require('../../utils/embeds');
@@ -76,13 +75,13 @@ module.exports = {
       await postStore(interaction.channel);
       return interaction.reply({
         embeds: [successEmbed('Store', 'Store Posted', 'The store banner is live in this channel.')],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     } catch (err) {
       logger.error('Failed to post store banner', err);
       return interaction.reply({
         embeds: [errorEmbed('Store', 'Failed', 'Could not post the store banner here (missing permissions?).')],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },

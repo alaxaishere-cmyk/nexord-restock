@@ -41,9 +41,6 @@ async function loadEvents(client) {
       if (mod.once) client.once(mod.name, safeExecute);
       else client.on(mod.name, safeExecute);
 
-      // Compatibility: very old v14 builds emit `ready` instead of `clientReady`.
-      if (mod.name === 'clientReady') client.on('ready', safeExecute);
-
       loaded += 1;
     } catch (err) {
       logger.error(`Failed to load event ${path.relative(process.cwd(), file)}`, err);

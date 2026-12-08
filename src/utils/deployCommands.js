@@ -49,7 +49,7 @@ async function main() {
   console.log(`✔ Authenticated as ${me.username} (${me.id}).`);
   console.log(`→ Deploying ${body.length} slash commands to guild ${GUILD_ID}…`);
 
-  await rest.put(Routes.guildCommands(me.id, GUILD_ID), { body });
+  await rest.put(Routes.applicationGuildCommands(me.id, GUILD_ID), { body });
 
   console.log('✔ Slash commands deployed successfully.');
 }
