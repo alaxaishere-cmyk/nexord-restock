@@ -13,3 +13,4 @@ logs/
 Thumbs.db
 .idea/
 .vscode/
+.bot.pid

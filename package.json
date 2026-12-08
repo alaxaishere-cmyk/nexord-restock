@@ -6,6 +6,9 @@
   "scripts": {
     "setup": "node setup.js",
     "start": "node src/index.js",
+    "daemon": "node scripts/daemon.js start",
+    "stop": "node scripts/daemon.js stop",
+    "restart": "node scripts/daemon.js restart",
     "deploy": "node src/utils/deployCommands.js",
     "check": "node scripts/check.js"
   },
