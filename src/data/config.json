@@ -1,0 +1,15 @@
+{
+  "serialCounter": 0,
+  "restockChannel": null,
+  "ticketCategory": null,
+  "storeChannel": null,
+  "staffRole": null,
+  "ltcAddress": "",
+  "upiSlots": {
+    "1": "",
+    "2": "",
+    "3": "",
+    "4": ""
+  },
+  "deliverySpeed": "Instant"
+}

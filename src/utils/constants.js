@@ -1,0 +1,35 @@
+'use strict';
+
+/** Shared static content for Nexord Digital. */
+
+const TERMS = [
+  '• All sales are **final** — no refunds once the product is delivered.',
+  '• Delivery is **instant** after payment confirmation.',
+  '• Keep your **Order Serial** safe — it identifies your ticket.',
+  '• Pay only through the UPI ID / LTC address shown inside your ticket.',
+  '• Send a **payment screenshot** inside your ticket to confirm payment.',
+  '• Chargebacks or fraud = **permanent ban** from Nexord Digital.',
+].join('\n');
+
+/** Fallback local banners when a product has no custom image URL. */
+const CATEGORY_BANNERS = {
+  Nitro: 'nitro-banner.png',
+  Badges: 'badges-banner.png',
+  Streaming: 'store-banner.png',
+  Gaming: 'store-banner.png',
+};
+
+const DEFAULT_CATEGORY = 'store-banner.png';
+
+const PAYMENT_TERMS_IMAGE = 'payment-terms.png';
+const STORE_BANNER_IMAGE = 'store-banner.png';
+const DEPOSIT_IMAGE = 'deposit-banner.png';
+
+module.exports = {
+  TERMS,
+  CATEGORY_BANNERS,
+  DEFAULT_CATEGORY,
+  PAYMENT_TERMS_IMAGE,
+  STORE_BANNER_IMAGE,
+  DEPOSIT_IMAGE,
+};
