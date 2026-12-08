@@ -33,18 +33,32 @@ function baseEmbed(system = 'System') {
     .setTimestamp();
 }
 
+/** `> quoted` instruction line (container style). */
+function quote(text) {
+  return `> ${text}`;
+}
+
+/**
+ * Container-style frame: every reply gets a divider above + below the body
+ * (skipped when the body already carries its own dividers).
+ */
+function frame(description) {
+  const body = String(description || '');
+  return body.includes(DIVIDER) ? body : `${DIVIDER}\n${body}\n${DIVIDER}`;
+}
+
 function successEmbed(system, title, description) {
   return baseEmbed(system)
     .setColor(colors.success)
     .setTitle(`${EMOJIS.check} ${title}`)
-    .setDescription(description);
+    .setDescription(frame(description));
 }
 
 function errorEmbed(system, title, description) {
   return baseEmbed(system)
     .setColor(colors.error)
     .setTitle(`${EMOJIS.caution} ${title}`)
-    .setDescription(description);
+    .setDescription(frame(description));
 }
 
 /* --------------------------------------------------------------- assets */
@@ -89,6 +103,8 @@ module.exports = {
   baseEmbed,
   successEmbed,
   errorEmbed,
+  quote,
+  frame,
   ASSETS_DIR,
   assetPath,
   assetExists,

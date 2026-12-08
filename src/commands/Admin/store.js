@@ -27,7 +27,7 @@ function buildBanner() {
         `${DIVIDER}\n` +
         `${EMOJIS.boost} Instant Delivery   ${EMOJIS.tick} Verified Stock   ${EMOJIS.ticket} 24/7 Tickets\n` +
         `${DIVIDER}\n` +
-        `${EMOJIS.shine} Hit **BUY PRODUCTS** below — the catalogue opens as a **private panel**, only you can see it.`
+        `> Hit **BUY PRODUCTS** below — the catalogue opens as a **private panel**, only you can see it.`
     )
     .addFields(
       { name: `${EMOJIS.gems} Payments`, value: 'UPI  •  LTC', inline: true },

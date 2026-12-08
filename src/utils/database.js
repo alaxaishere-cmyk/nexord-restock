@@ -61,6 +61,8 @@ const config = new JsonStore('config.json', {
   ticketCategory: null,
   storeChannel: null,
   staffRole: null,
+  verifiedRole: null,
+  verifyChannel: null,
   ltcAddress: '',
   upiSlots: { 1: '', 2: '', 3: '', 4: '' },
   deliverySpeed: 'Instant',

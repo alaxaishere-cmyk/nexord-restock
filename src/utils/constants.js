@@ -26,6 +26,7 @@ const DEFAULT_CATEGORY = 'store-banner.png';
 const PAYMENT_TERMS_IMAGE = 'payment-terms.png';
 const STORE_BANNER_IMAGE = 'store-banner.png';
 const DEPOSIT_IMAGE = 'deposit-banner.png';
+const VERIFY_BANNER_IMAGE = 'verify-banner.png';
 
 module.exports = {
   TERMS,
@@ -34,4 +35,5 @@ module.exports = {
   PAYMENT_TERMS_IMAGE,
   STORE_BANNER_IMAGE,
   DEPOSIT_IMAGE,
+  VERIFY_BANNER_IMAGE,
 };
