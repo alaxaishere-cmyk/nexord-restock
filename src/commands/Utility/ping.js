@@ -3,7 +3,7 @@
 /** /ping — latency & health check. */
 
 const { SlashCommandBuilder } = require('discord.js');
-const { baseEmbed, colors } = require('../../utils/embeds');
+const { baseEmbed, colors, DIVIDER } = require('../../utils/embeds');
 const { EMOJIS } = require('../../utils/emojis');
 
 module.exports = {
@@ -19,11 +19,12 @@ module.exports = {
       embeds: [
         baseEmbed('System')
           .setColor(colors.success)
-          .setTitle(`${EMOJIS.energy} Pong!`)
+          .setTitle(`${EMOJIS.boost} PONG!`)
+          .setDescription(`${DIVIDER}\n${EMOJIS.tick} Nexord Digital is online and healthy.`)
           .addFields(
-            { name: 'Latency', value: `**${roundtrip}ms**`, inline: true },
-            { name: 'WebSocket', value: `**${Math.round(interaction.client.ws.ping)}ms**`, inline: true },
-            { name: 'Uptime', value: `**${formatUptime(interaction.client.uptime)}**`, inline: true }
+            { name: `${EMOJIS.gems2} Latency`, value: `\`${roundtrip}ms\``, inline: true },
+            { name: `${EMOJIS.shine} WebSocket`, value: `\`${Math.round(interaction.client.ws.ping)}ms\``, inline: true },
+            { name: `${EMOJIS.legend} Uptime`, value: `\`${formatUptime(interaction.client.uptime)}\``, inline: true }
           ),
       ],
       content: null,
@@ -38,11 +39,12 @@ module.exports = {
       embeds: [
         baseEmbed('System')
           .setColor(colors.success)
-          .setTitle(`${EMOJIS.energy} Pong!`)
+          .setTitle(`${EMOJIS.boost} PONG!`)
+          .setDescription(`${DIVIDER}\n${EMOJIS.tick} Nexord Digital is online and healthy.`)
           .addFields(
-            { name: 'Latency', value: `**${Date.now() - start}ms**`, inline: true },
-            { name: 'WebSocket', value: `**${Math.round(message.client.ws.ping)}ms**`, inline: true },
-            { name: 'Uptime', value: `**${formatUptime(message.client.uptime)}**`, inline: true }
+            { name: `${EMOJIS.gems2} Latency`, value: `\`${Date.now() - start}ms\``, inline: true },
+            { name: `${EMOJIS.shine} WebSocket`, value: `\`${Math.round(message.client.ws.ping)}ms\``, inline: true },
+            { name: `${EMOJIS.legend} Uptime`, value: `\`${formatUptime(message.client.uptime)}\``, inline: true }
           ),
       ],
     });

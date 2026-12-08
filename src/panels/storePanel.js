@@ -67,9 +67,9 @@ function statsFields(products) {
   const totalStock = products.reduce((sum, p) => sum + (p.stock || 0), 0);
   const speed = db.config.load().deliverySpeed || 'Instant';
   return [
-    { name: 'Active Products', value: `**${products.length}**`, inline: true },
-    { name: 'Total Stock', value: `**${totalStock}**`, inline: true },
-    { name: 'Delivery Speed', value: `**${speed}**`, inline: true },
+    { name: `${EMOJIS.nitro} Active Products`, value: `\`${products.length}\``, inline: true },
+    { name: `${EMOJIS.gems} Total Stock`, value: `\`${totalStock}\``, inline: true },
+    { name: `${EMOJIS.legend} Delivery`, value: `\`${speed}\``, inline: true },
   ];
 }
 
@@ -88,11 +88,12 @@ function buildDirectory(state) {
   const slice = filtered.slice(state.page * PAGE_SIZE, (state.page + 1) * PAGE_SIZE);
 
   const embed = baseEmbed('Store')
-    .setTitle(`${EMOJIS.crypto} Store Directory`)
+    .setTitle(`${EMOJIS.cart} STORE DIRECTORY`)
     .setDescription(
-      `Browse the catalogue and check out **instantly**.\n` +
-        `${DIVIDER}\n` +
-        `Category: **${state.category}** • Page **${state.page + 1}/${pageCount}**`
+      `${DIVIDER}\n` +
+        `${EMOJIS.shine} Premium catalogue — check out **instantly**.\n` +
+        `${EMOJIS.tick} Category **${state.category}**  •  Page **${state.page + 1}/${pageCount}**\n` +
+        `${DIVIDER}`
     )
     .addFields(statsFields(products));
 
@@ -139,18 +140,22 @@ function buildDirectory(state) {
       .setCustomId('store:deposit')
       .setLabel('Deposit Balance')
       .setStyle(ButtonStyle.Success)
-      .setEmoji(EMOJIS.crypto),
+      .setEmoji(EMOJIS.gift),
     new ButtonBuilder()
       .setCustomId('store:page:prev')
-      .setLabel('Previous')
+      .setLabel('◂ Prev')
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(state.page <= 0),
     new ButtonBuilder()
       .setCustomId('store:page:next')
-      .setLabel('Next')
+      .setLabel('Next ▸')
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(state.page >= pageCount - 1),
-    new ButtonBuilder().setCustomId('store:page:home').setLabel('Home').setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder()
+      .setCustomId('store:page:home')
+      .setLabel('⌂ Home')
+      .setStyle(ButtonStyle.Secondary)
+      .setEmoji(EMOJIS.standard)
   );
 
   return { embeds: [embed], components: [catRow, selectRow, navRow], files };
@@ -208,15 +213,15 @@ function paymentPayload(product, qty) {
 
   const embed = baseEmbed('Checkout')
     .setColor(colors.gold)
-    .setTitle(`${EMOJIS.gavel} Payment Methods`)
+    .setTitle(`${EMOJIS.tick} PAYMENT METHODS`)
     .setDescription(
-      `**Product:** ${product.name}\n` +
-        `**Quantity:** ${qty}\n` +
-        `**Total:** ₹${totalINR} / $${totalUSD}\n` +
+      `${DIVIDER}\n` +
+        `${EMOJIS.nitro} **${product.name}**  ×  \`${qty}\`\n` +
+        `${EMOJIS.gems} Total  **₹${totalINR} / $${totalUSD}**\n` +
+        `${EMOJIS.legend} Delivery  **${db.config.load().deliverySpeed || 'Instant'}** after confirmation\n` +
         `${DIVIDER}\n` +
-        `**Terms & Conditions**\n${TERMS}`
-    )
-    .addFields({ name: 'Delivery', value: `**${db.config.load().deliverySpeed || 'Instant'}** after confirmation`, inline: true });
+        `${EMOJIS.ticket} **TERMS & CONDITIONS**\n${TERMS}`
+    );
 
   const files = [];
   const img = attachImage(embed, PAYMENT_TERMS_IMAGE);
@@ -227,13 +232,17 @@ function paymentPayload(product, qty) {
       .setCustomId(`store:pay:upi:${product.id}:${qty}`)
       .setLabel('Pay with UPI')
       .setStyle(ButtonStyle.Success)
-      .setEmoji(EMOJIS.crypto),
+      .setEmoji(EMOJIS.gems),
     new ButtonBuilder()
       .setCustomId(`store:pay:ltc:${product.id}:${qty}`)
       .setLabel('Pay with LTC')
       .setStyle(ButtonStyle.Primary)
-      .setEmoji(EMOJIS.energy),
-    new ButtonBuilder().setCustomId('store:open').setLabel('Back to Store').setStyle(ButtonStyle.Secondary)
+      .setEmoji(EMOJIS.boost),
+    new ButtonBuilder()
+      .setCustomId('store:open')
+      .setLabel('Back to Store')
+      .setStyle(ButtonStyle.Secondary)
+      .setEmoji(EMOJIS.cart)
   );
 
   return { embeds: [embed], components: [row], files, ephemeral: true };
@@ -318,33 +327,37 @@ async function completePurchase(interaction, method, productId, qty) {
   const totalUSD = (product.priceUSD * qty).toFixed(2);
   const orderEmbed = baseEmbed('Order')
     .setColor(colors.gold)
-    .setTitle(`${EMOJIS.ticket} Order ${serial}`)
+    .setTitle(`${EMOJIS.ticket} ORDER · ${serial}`)
     .setDescription(
-      `Welcome <@${interaction.user.id}>! Your order is reserved.\n` +
+      `${DIVIDER}\n` +
+        `Hey <@${interaction.user.id}> — your order is **reserved**.\n` +
+        `${EMOJIS.gems} Pay exactly **₹${totalINR} / $${totalUSD}**\n` +
+        `${EMOJIS.legend} Then send a **screenshot** here to confirm.\n` +
         `${DIVIDER}\n` +
-        `**Pay exactly:** ₹${totalINR} / $${totalUSD}\n` +
         `${TERMS}`
     )
     .addFields(
-      { name: 'Product', value: `**${product.name}**`, inline: true },
-      { name: 'Quantity', value: `**${qty}**`, inline: true },
-      { name: 'Payment', value: `**${method.toUpperCase()}**`, inline: true },
-      { name: 'Unit Price', value: `₹${product.priceINR} / $${product.priceUSD}`, inline: true },
-      { name: 'Total', value: `₹${totalINR} / $${totalUSD}`, inline: true },
-      { name: 'Serial', value: `\`${serial}\``, inline: true }
+      { name: `${EMOJIS.nitro} Product`, value: `**${product.name}**`, inline: true },
+      { name: `${EMOJIS.gems2} Quantity`, value: `**${qty}**`, inline: true },
+      { name: `${EMOJIS.tick} Payment`, value: `**${method.toUpperCase()}**`, inline: true },
+      { name: `${EMOJIS.standard} Unit Price`, value: `₹${product.priceINR} / $${product.priceUSD}`, inline: true },
+      { name: `${EMOJIS.legend} Total`, value: `₹${totalINR} / $${totalUSD}`, inline: true },
+      { name: `${EMOJIS.ticket} Serial`, value: `\`${serial}\``, inline: true }
     );
 
   if (method === 'upi') {
     const cfg = db.config.load();
     const slots = [1, 2, 3, 4].map((n) => cfg.upiSlots[n]).filter(Boolean);
     orderEmbed.addFields({
-      name: 'UPI IDs',
-      value: slots.length ? slots.map((id, i) => `**Slot ${i + 1}:** \`${id}\``).join('\n') : '_No UPI ID configured — contact staff._',
+      name: `${EMOJIS.gems} UPI IDs`,
+      value: slots.length
+        ? slots.map((id, i) => `▸ Slot ${i + 1} — \`${id}\``).join('\n')
+        : '_No UPI ID configured — contact staff._',
     });
   } else {
     const ltc = db.config.load().ltcAddress;
     orderEmbed.addFields({
-      name: 'LTC Address',
+      name: `${EMOJIS.boost} LTC Address`,
       value: ltc ? `\`${ltc}\`` : '_No LTC address configured — contact staff._',
     });
   }
@@ -376,12 +389,16 @@ async function completePurchase(interaction, method, productId, qty) {
       successEmbed(
         'Store',
         'Order Placed!',
-        `Your ticket has been created: <#${channel.id}>\nSerial: \`${serial}\` — complete your payment inside.`
+        `${EMOJIS.ticket} Ticket → <#${channel.id}>\n${EMOJIS.tick} Serial \`${serial}\` — complete your payment inside.`
       ),
     ],
     components: [
       new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setLabel('Open Ticket').setURL(channel.url).setStyle(ButtonStyle.Link)
+        new ButtonBuilder()
+          .setLabel('Open Ticket')
+          .setURL(channel.url)
+          .setStyle(ButtonStyle.Link)
+          .setEmoji(EMOJIS.ticket)
       ),
     ],
   });

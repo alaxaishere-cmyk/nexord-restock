@@ -36,18 +36,20 @@ async function notifyRestock(guild, product, amountAdded) {
 
     const embed = baseEmbed('Restock')
       .setColor(colors.success)
-      .setTitle(`${EMOJIS.energy} RESTOCK ALERT`)
-      .setDescription(`Fresh stock just dropped — grab it before it's gone!`)
+      .setTitle(`${EMOJIS.boost} RESTOCK ALERT`)
+      .setDescription(
+        `${'━━━━━━━━━━━━━━━━━━━━'}\n${EMOJIS.legend} Fresh stock just dropped — grab it before it's gone!`
+      )
       .addFields(
-        { name: 'Product', value: `**${product.name}**`, inline: true },
-        { name: 'Amount Added', value: `**+${amountAdded}**`, inline: true },
-        { name: 'Total Available', value: `**${product.stock}**`, inline: true },
+        { name: `${EMOJIS.nitro} Product`, value: `**${product.name}**`, inline: true },
+        { name: `${EMOJIS.gems2} Amount Added`, value: `**+${amountAdded}**`, inline: true },
+        { name: `${EMOJIS.gems} Total Available`, value: `**${product.stock}**`, inline: true },
         {
-          name: 'Price',
+          name: `${EMOJIS.tick} Price`,
           value: `₹${product.priceINR} / $${product.priceUSD}`,
           inline: true,
         },
-        { name: 'Category', value: product.category || 'General', inline: true },
+        { name: `${EMOJIS.standard} Category`, value: product.category || 'General', inline: true },
       );
 
     const file = attachImage(embed, bannerName); // sets embed image only when the asset exists

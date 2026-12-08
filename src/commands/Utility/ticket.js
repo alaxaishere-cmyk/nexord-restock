@@ -55,9 +55,9 @@ async function openTicket(user, guild, sourceChannel, reason, reply) {
 
   const embed = baseEmbed('Tickets')
     .setColor(colors.gold)
-    .setTitle(`${EMOJIS.ticket} Support Ticket ${serial}`)
+    .setTitle(`${EMOJIS.ticket} SUPPORT TICKET · ${serial}`)
     .setDescription(
-      `Hey <@${user.id}>, a staff member will be with you shortly.\n${DIVIDER}\n**Reason:** ${reason}\n${DIVIDER}\nUse the **Close Ticket** button when you're done — an HTML transcript will be sent to your DMs.`
+      `${DIVIDER}\n${EMOJIS.tick} Hey <@${user.id}> — a staff member will be with you shortly.\n${EMOJIS.standard} **Reason:** ${reason}\n${DIVIDER}\n${EMOJIS.shine} Hit **Close Ticket** when you're done — an HTML transcript lands in your DMs.`
     );
 
   try {

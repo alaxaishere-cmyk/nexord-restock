@@ -125,15 +125,16 @@ function buildLinkRows(buttons) {
 /* ----------------------------------------------------------- UI panel */
 
 function statusLine(data) {
-  const on = (b) => (b ? '🟢' : '⚪');
+  const on = (b) => (b ? '✅' : '▫️');
   return (
     `${DIVIDER}\n` +
-    `${on(Boolean(data.title))} Title • ${on(Boolean(data.description))} Description • ` +
-    `${on(Boolean(data.color))} Color • ${on(Boolean(data.image))} Image • ` +
-    `${on(Boolean(data.thumbnail))} Thumbnail • ${on(Boolean(data.footer))} Footer • ` +
-    `${on(data.timestamp)} Timestamp • ${on(data.fields.length)} Fields (${data.fields.length}) • ` +
-    `${on(data.buttons.length)} Buttons (${data.buttons.length})\n` +
-    `${on(data.everyone)} \`@everyone\` • ${on(data.here)} \`@here\``
+    `${on(Boolean(data.title))} Title  ${on(Boolean(data.description))} Description  ` +
+    `${on(Boolean(data.color))} Color  ${on(Boolean(data.image))} Image  ` +
+    `${on(Boolean(data.thumbnail))} Thumbnail  ${on(Boolean(data.footer))} Footer  ` +
+    `${on(data.timestamp)} Timestamp\n` +
+    `${on(Boolean(data.fields.length))} Fields **${data.fields.length}**  ` +
+    `${on(Boolean(data.buttons.length))} Buttons **${data.buttons.length}**  ` +
+    `${on(data.everyone)} \`@everyone\`  ${on(data.here)} \`@here\``
   );
 }
 
@@ -158,38 +159,41 @@ function panelComponents(data) {
   const row3 = new ActionRowBuilder().addComponents(
     btn(
       'builder:mention:everyone',
-      `@everyone: ${data.everyone ? 'ON' : 'OFF'}`,
+      `@everyone ${data.everyone ? 'ON' : 'OFF'}`,
       data.everyone ? ButtonStyle.Success : ButtonStyle.Danger
     ),
     btn(
       'builder:mention:here',
-      `@here: ${data.here ? 'ON' : 'OFF'}`,
+      `@here ${data.here ? 'ON' : 'OFF'}`,
       data.here ? ButtonStyle.Success : ButtonStyle.Danger
     ),
-    btn('builder:preview', 'Preview', ButtonStyle.Primary),
-    btn('builder:send', 'Send', ButtonStyle.Success),
-    btn('builder:cancel', 'Cancel', ButtonStyle.Danger)
+    btn('builder:preview', 'Preview', ButtonStyle.Primary, EMOJIS.shine),
+    btn('builder:send', 'Send', ButtonStyle.Success, EMOJIS.check),
+    btn('builder:cancel', 'Cancel', ButtonStyle.Danger, EMOJIS.caution)
   );
   return [row1, row2, row3];
 }
 
-function btn(customId, label, style) {
-  return new ButtonBuilder().setCustomId(customId).setLabel(label).setStyle(style);
+function btn(customId, label, style, emoji) {
+  const b = new ButtonBuilder().setCustomId(customId).setLabel(label).setStyle(style);
+  if (emoji) b.setEmoji(emoji);
+  return b;
 }
 
 function welcomeEmbed(type) {
-  const emoji = type === 'announce' ? EMOJIS.chat : EMOJIS.admin;
+  const emoji = type === 'announce' ? EMOJIS.boost : EMOJIS.shine;
   return baseEmbed(type === 'announce' ? 'Announcement' : 'Embed Builder')
-    .setTitle(`${emoji} ${type === 'announce' ? 'Announcement' : 'Embed'} Builder`)
+    .setTitle(`${emoji} ${type === 'announce' ? 'ANNOUNCEMENT' : 'EMBED'} BUILDER`)
     .setDescription(
-      `Build your message with the buttons below. Every input opens a modal — **you have 10 minutes**.\n` +
+      `${DIVIDER}\n` +
+        `${EMOJIS.tick} Build your message with the buttons below — every input opens a modal (**10 minute** session).\n` +
         `${DIVIDER}\n` +
-        `**Field formats**\n` +
-        `• **Fields** — one per line: \`Name | Value | inline\`\n` +
-        `• **Buttons** — one per line: \`Label | URL | style\` (style: green/blue/grey/red)\n` +
-        `• **Color** — hex like \`#f1c40f\`\n` +
+        `${EMOJIS.gems} **INPUT FORMATS**\n` +
+        `▸ **Fields** — one per line: \`Name | Value | inline\`\n` +
+        `▸ **Buttons** — one per line: \`Label | URL | style\` (green/blue/grey/red)\n` +
+        `▸ **Color** — hex like \`#f1c40f\`\n` +
         `${DIVIDER}\n` +
-        `Everything here is **only visible to you** until you press **Send**.`
+        `${EMOJIS.caution} Visible **only to you** until you press **Send**.`
     );
 }
 
@@ -328,7 +332,11 @@ async function handleButton(interaction) {
 
   if (action === 'preview') {
     return interaction.reply({
-      embeds: [buildEmbed(session.data)],
+      embeds: [
+        buildEmbed(session.data).setFooter({
+          text: `Nexord Digital • Preview — ${session.type === 'announce' ? 'Announcement' : 'Embed Builder'}`,
+        }),
+      ],
       components: buildLinkRows(session.data.buttons),
       ephemeral: true,
     });

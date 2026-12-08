@@ -9,6 +9,7 @@ const { SlashCommandBuilder, PermissionFlagsBits, ChannelType } = require('disco
 const db = require('../../utils/database');
 const { baseEmbed, successEmbed, errorEmbed, DIVIDER } = require('../../utils/embeds');
 const { EMOJIS } = require('../../utils/emojis');
+// (EMOJIS used in premium embed titles)
 
 async function setChannel(interaction, channel) {
   if (channel.type !== ChannelType.GuildText && !channel.isTextBased()) {
@@ -59,9 +60,13 @@ module.exports = {
     if (sub === 'show') {
       return interaction.reply({
         embeds: [
-          baseEmbed('Restock').setTitle(`${EMOJIS.energy} Restock Alerts`).setDescription(
-            cfg.restockChannel ? `Alert channel: <#${cfg.restockChannel}>` : '_Not configured yet._'
-          ),
+          baseEmbed('Restock')
+            .setTitle(`${EMOJIS.boost} RESTOCK ALERTS`)
+            .setDescription(
+              cfg.restockChannel
+                ? `${DIVIDER}\n${EMOJIS.tick} Alert channel → <#${cfg.restockChannel}>\n${EMOJIS.gems} \`@here\` pings on every \`/product stock\``
+                : `${DIVIDER}\n_${EMOJIS.caution} Not configured yet — \`/restock set #channel\`._`
+            ),
         ],
         ephemeral: true,
       });

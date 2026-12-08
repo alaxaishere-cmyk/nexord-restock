@@ -199,14 +199,19 @@ async function listProducts(interaction) {
   const products = db.products.load().products;
   if (!products.length) {
     return interaction.reply({
-      embeds: [baseEmbed('Products').setTitle(`${EMOJIS.admin} Product List`).setDescription('_No products yet. Use `/product add`._')],
+      embeds: [
+        baseEmbed('Products')
+          .setTitle(`${EMOJIS.gems} PRODUCT CATALOGUE`)
+          .setDescription(`${DIVIDER}\n_${EMOJIS.caution} No products yet — use \`/product add\`._`),
+      ],
       ephemeral: true,
     });
   }
 
-  const embed = baseEmbed('Products').setTitle(`${EMOJIS.admin} Product List (${products.length})`);
+  const embed = baseEmbed('Products').setTitle(`${EMOJIS.gems} PRODUCT CATALOGUE — ${products.length}`);
   const lines = products.map(
-    (p) => `\`${p.id}\` • **${p.name}** • ${p.category} • ₹${p.priceINR}/$${p.priceUSD} • Stock: **${p.stock}**`
+    (p) =>
+      `▸ \`${p.id}\` **${p.name}** — ${p.category} — ₹${p.priceINR}/$${p.priceUSD} — stock \`${p.stock}\``
   );
 
   // Chunk into ≤25 field-sized description blocks (max ~3500 chars per embed).

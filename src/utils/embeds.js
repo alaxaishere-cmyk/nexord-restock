@@ -2,12 +2,14 @@
 
 /**
  * Embed builders + local asset helpers.
- * Theme: premium dark mode with gold accents.
+ * Theme: premium dark mode with gold accents, structured `▸` layout,
+ * `━━━` dividers and server-custom emojis.
  */
 
 const fs = require('fs');
 const path = require('path');
 const { EmbedBuilder, AttachmentBuilder } = require('discord.js');
+const { EMOJIS } = require('./emojis');
 
 const ASSETS_DIR = path.join(__dirname, '..', 'assets');
 
@@ -20,7 +22,8 @@ const colors = {
   white: 0xffffff,
 };
 
-const DIVIDER = '────────────';
+const DIVIDER = '━━━━━━━━━━━━━━━━━━━━';
+const BULLET = '▸';
 
 /** Base embed: gold accent + "Nexord Digital • [System]" footer. */
 function baseEmbed(system = 'System') {
@@ -33,14 +36,14 @@ function baseEmbed(system = 'System') {
 function successEmbed(system, title, description) {
   return baseEmbed(system)
     .setColor(colors.success)
-    .setTitle(`✅ ${title}`)
+    .setTitle(`${EMOJIS.check} ${title}`)
     .setDescription(description);
 }
 
 function errorEmbed(system, title, description) {
   return baseEmbed(system)
     .setColor(colors.error)
-    .setTitle(`❌ ${title}`)
+    .setTitle(`${EMOJIS.caution} ${title}`)
     .setDescription(description);
 }
 
@@ -72,9 +75,17 @@ function attachImage(embed, name) {
   return assetFile(name);
 }
 
+/** Same, but for the embed thumbnail (top-right box). */
+function attachThumbnail(embed, name) {
+  if (!name || !assetExists(name)) return null;
+  embed.setThumbnail(`attachment://${name}`);
+  return assetFile(name);
+}
+
 module.exports = {
   colors,
   DIVIDER,
+  BULLET,
   baseEmbed,
   successEmbed,
   errorEmbed,
@@ -83,4 +94,5 @@ module.exports = {
   assetExists,
   assetFile,
   attachImage,
+  attachThumbnail,
 };
