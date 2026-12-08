@@ -3,17 +3,81 @@
 /**
  * Automatic restock alerts: pings @here in the configured channel
  * whenever an admin adds stock via `/product stock`.
+ *
+ * Reference style (LIVE RESTOCK ALERT):
+ *   @here + gold embed → bold product line → boxed stat lines
+ *   → banner image → [Buy in Shop (link)] [Notify Future Restocks]
+ *
+ * "Notify Future Restocks" opt-ins live in data/restock-notify.json;
+ * opted-in users are mentioned alongside @here on the next alert.
  */
 
-const { baseEmbed, colors, attachImage } = require('./embeds');
-const { EMOJIS } = require('./emojis');
+const fs = require('fs');
+const path = require('path');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+
+const { baseEmbed, attachImage } = require('./embeds');
 const { CATEGORY_BANNERS, DEFAULT_CATEGORY } = require('./constants');
+const { storeUrl } = require('./links');
 const db = require('./database');
 const logger = require('./logger');
 
+const NOTIFY_FILE = path.join(__dirname, '..', 'data', 'restock-notify.json');
+const MAX_MENTIONS = 15;
+
+/* ------------------------------------------- notify opt-in storage */
+
+function loadNotify() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(NOTIFY_FILE, 'utf8'));
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function saveNotify(data) {
+  try {
+    fs.mkdirSync(path.dirname(NOTIFY_FILE), { recursive: true });
+    fs.writeFileSync(NOTIFY_FILE, `${JSON.stringify(data, null, 2)}\n`);
+  } catch (err) {
+    logger.error('Failed to save restock notify list', err);
+  }
+}
+
+/** Users opted in for a product's restock pings. @param {string} productId */
+function notifiedUsers(productId) {
+  const list = loadNotify()[productId];
+  return Array.isArray(list) ? list : [];
+}
+
+/**
+ * Toggle a user's restock notifications for a product.
+ * @returns {'on'|'off'} new state for this user
+ */
+function toggleNotify(productId, userId) {
+  const data = loadNotify();
+  const list = Array.isArray(data[productId]) ? data[productId] : [];
+  const idx = list.indexOf(userId);
+  let state;
+  if (idx >= 0) {
+    list.splice(idx, 1);
+    state = 'off';
+  } else {
+    list.push(userId);
+    state = 'on';
+  }
+  if (list.length) data[productId] = list;
+  else delete data[productId];
+  saveNotify(data);
+  return state;
+}
+
+/* ------------------------------------------------------- the alert */
+
 /**
  * @param {import('discord.js').Guild} guild
- * @param {{name:string, category?:string, banner?:string, stock:number, priceINR:number, priceUSD:number}} product
+ * @param {{id?:string, name:string, category?:string, banner?:string, stock:number, unlimited?:boolean, priceINR:number, priceUSD:number}} product
  * @param {number} amountAdded
  */
 async function notifyRestock(guild, product, amountAdded) {
@@ -30,35 +94,47 @@ async function notifyRestock(guild, product, amountAdded) {
     }
 
     const bannerName =
-      (product.banner && /^[\w\-.]+\.(png|jpg|jpeg|webp|gif)$/i.test(product.banner) && product.banner) ||
+      (product.banner && /^[\w\-]+\.(png|jpg|jpeg|webp|gif)$/i.test(product.banner) && product.banner) ||
       CATEGORY_BANNERS[product.category] ||
       DEFAULT_CATEGORY;
 
     const embed = baseEmbed('Restock')
-      .setColor(colors.success)
-      .setTitle(`${EMOJIS.boost} RESTOCK ALERT`)
+      .setTitle('🛡️ Nexord · LIVE RESTOCK ALERT')
       .setDescription(
-        `${'━━━━━━━━━━━━━━━━━━━━'}\n${EMOJIS.legend} Fresh stock just dropped — grab it before it's gone!`
-      )
-      .addFields(
-        { name: `${EMOJIS.nitro} Product`, value: `**${product.name}**`, inline: true },
-        { name: `${EMOJIS.gems2} Amount Added`, value: `**+${amountAdded}**`, inline: true },
-        { name: `${EMOJIS.gems} Total Available`, value: `**${product.stock}**`, inline: true },
-        {
-          name: `${EMOJIS.tick} Price`,
-          value: `₹${product.priceINR} / $${product.priceUSD}`,
-          inline: true,
-        },
-        { name: `${EMOJIS.standard} Category`, value: product.category || 'General', inline: true },
+        `⚡ **${product.name}** Restocked!\n\n` +
+          `📦 Added: \`+${amountAdded} fresh units\`\n` +
+          `⚡ Available Now: \`${product.unlimited ? '∞' : product.stock} units\`\n` +
+          `🌐 Storefront: \`${guild.name}\`\n` +
+          `💰 Price: \`₹${product.priceINR} ($${product.priceUSD})\``
       );
 
-    const file = attachImage(embed, bannerName); // sets embed image only when the asset exists
+    const files = [];
+    const file = attachImage(embed, bannerName);
+    if (file) files.push(file);
+
+    const opted = product.id ? notifiedUsers(product.id).slice(0, MAX_MENTIONS) : [];
+    const content = ['@here', ...opted.map((id) => `<@${id}>`)].join('\n');
+
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setLabel('Buy in Shop')
+        .setURL(storeUrl(guild))
+        .setStyle(ButtonStyle.Link)
+        .setEmoji('🛒'),
+      new ButtonBuilder()
+        .setCustomId(`store:notify:${product.id || 'unknown'}`)
+        .setLabel('Notify Future Restocks')
+        .setStyle(ButtonStyle.Secondary)
+        .setEmoji('⚡')
+    );
+
     const payload = {
-      content: '@here',
+      content,
       embeds: [embed],
-      allowedMentions: { parse: ['here'] },
+      components: [row],
+      allowedMentions: { parse: ['here', 'users'] },
     };
-    if (file) payload.files = [file];
+    if (files.length) payload.files = files;
 
     await channel.send(payload);
     logger.info(`Restock alert sent for ${product.name} (+${amountAdded}).`);
@@ -67,4 +143,4 @@ async function notifyRestock(guild, product, amountAdded) {
   }
 }
 
-module.exports = { notifyRestock };
+module.exports = { notifyRestock, toggleNotify, notifiedUsers };
