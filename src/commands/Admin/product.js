@@ -9,11 +9,12 @@ const {
   SlashCommandBuilder,
   PermissionFlagsBits,
   ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
-  EmbedBuilder,
-} = require('discord.js');
+  EmbedBuilder, MessageFlags } = require('discord.js');
 
 const db = require('../../utils/database');
 const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER } = require('../../utils/embeds');
@@ -64,9 +65,54 @@ function row(id, label, placeholder, style, required) {
   );
 }
 
-/* --------------------------------------------------- add: modal step 2 */
+/* ------------------------------------------- add: step-2 bridge card */
 
+/**
+ * Discord does NOT allow showing a modal in response to a modal submit
+ * (discord.js excludes showModal from ModalSubmitInteraction), so step 2 is
+ * opened from a button instead: modal s1 → ephemeral "Continue" card →
+ * button opens modal s2.
+ */
 async function askStep2(interaction, draft) {
+  drafts.set(interaction.user.id, draft);
+
+  const embed = baseEmbed('Products')
+    .setTitle(`${EMOJIS.gems} ADD PRODUCT — STEP 2/2`)
+    .setDescription(
+      `${DIVIDER}\n` +
+        `${EMOJIS.tick} **${draft.name}** · ${draft.category}\n` +
+        `${EMOJIS.legend} Step 1 saved — now enter **prices & starting stock**.\n` +
+        `${DIVIDER}\n` +
+        `${EMOJIS.standard} Click **Continue** to open the final prompt (10-minute session).`
+    );
+
+  return interaction.reply({
+    embeds: [embed],
+    components: [
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('product:add:next')
+          .setLabel('Continue — Prices & Stock')
+          .setStyle(ButtonStyle.Success)
+          .setEmoji(EMOJIS.gems)
+      ),
+    ],
+    flags: MessageFlags.Ephemeral,
+  });
+}
+
+/** Opens step-2 modal from the Continue button (ButtonInteraction.showModal exists). */
+async function handleButton(interaction) {
+  if (interaction.customId !== 'product:add:next') {
+    throw new Error(`Unknown product button: ${interaction.customId}`);
+  }
+  const draft = drafts.get(interaction.user.id);
+  if (!draft) {
+    return interaction.reply({
+      embeds: [errorEmbed('Products', 'Session Expired', 'Run `/product add` again.')],
+      flags: MessageFlags.Ephemeral,
+    });
+  }
   const modal = new ModalBuilder()
     .setCustomId('product:add:s2')
     .setTitle('Add Product (2/2)')
@@ -76,7 +122,6 @@ async function askStep2(interaction, draft) {
       row('stock', 'Starting Stock', 'e.g. 10', TextInputStyle.Short, true)
     );
   await interaction.showModal(modal);
-  drafts.set(interaction.user.id, draft);
 }
 
 /* -------------------------------------------------------- modal router */
@@ -94,7 +139,7 @@ async function handleModal(interaction) {
     if (!draft.name || !draft.nickname || !draft.category) {
       return interaction.reply({
         embeds: [errorEmbed('Products', 'Missing Fields', 'Name, nickname and category are required.')],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
     return askStep2(interaction, draft);
@@ -105,7 +150,7 @@ async function handleModal(interaction) {
     if (!draft) {
       return interaction.reply({
         embeds: [errorEmbed('Products', 'Session Expired', 'Run `/product add` again.')],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
     drafts.delete(interaction.user.id);
@@ -117,7 +162,7 @@ async function handleModal(interaction) {
     if (!isNumber(priceINR) || priceINR < 0 || !isNumber(priceUSD) || priceUSD < 0 || !Number.isInteger(stock) || stock < 0) {
       return interaction.reply({
         embeds: [errorEmbed('Products', 'Invalid Numbers', 'Prices must be ≥ 0 and stock must be a whole number ≥ 0.')],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
 
@@ -150,7 +195,7 @@ async function handleModal(interaction) {
           `${DIVIDER}\n**ID:** \`${id}\`\n**Name:** ${product.name}\n**Nickname:** ${product.nickname}\n**Category:** ${product.category}\n**Price:** ₹${product.priceINR} / $${product.priceUSD}\n**Stock:** ${product.stock}`
         ),
       ],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
 
@@ -164,13 +209,13 @@ async function addStock(interaction, id, qty) {
   if (!product) {
     return interaction.reply({
       embeds: [errorEmbed('Products', 'Not Found', `No product with ID \`${id}\`.`)],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
   if (!Number.isInteger(qty) || qty <= 0) {
     return interaction.reply({
       embeds: [errorEmbed('Products', 'Invalid Quantity', 'Stock amount must be a positive whole number.')],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
 
@@ -191,7 +236,7 @@ async function addStock(interaction, id, qty) {
         `**${updated.name}** (+${qty})\nTotal available: **${updated.stock}**\nRestock alert sent${db.config.load().restockChannel ? ' to the restock channel' : ' (no restock channel set — `/restock set`)'}.`
       ),
     ],
-    ephemeral: true,
+    flags: MessageFlags.Ephemeral,
   });
 }
 
@@ -204,7 +249,7 @@ async function listProducts(interaction) {
           .setTitle(`${EMOJIS.gems} PRODUCT CATALOGUE`)
           .setDescription(`${DIVIDER}\n_${EMOJIS.caution} No products yet — use \`/product add\`._`),
       ],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
 
@@ -231,7 +276,7 @@ async function listProducts(interaction) {
     embed.addFields({ name: `Page ${i + 1}`, value: chunks[i].slice(0, 1024) });
   }
 
-  return interaction.reply({ embeds: [embed], ephemeral: true });
+  return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
 }
 
 async function removeProduct(interaction, id) {
@@ -239,7 +284,7 @@ async function removeProduct(interaction, id) {
   if (!product) {
     return interaction.reply({
       embeds: [errorEmbed('Products', 'Not Found', `No product with ID \`${id}\`.`)],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
   db.products.update((doc) => {
@@ -248,7 +293,7 @@ async function removeProduct(interaction, id) {
   logger.info(`Product removed: ${product.id} ${product.name}`);
   return interaction.reply({
     embeds: [successEmbed('Products', 'Product Removed', `**${product.name}** (\`${product.id}\`) has been removed.`)],
-    ephemeral: true,
+    flags: MessageFlags.Ephemeral,
   });
 }
 
@@ -287,6 +332,7 @@ module.exports = {
   },
 
   handleModal,
+  handleButton,
 
   /* --------------------------------------------------- prefix commands */
 
@@ -327,7 +373,10 @@ function wrap(message) {
     member: message.member,
     client: message.client,
     commandName: 'product',
-    reply: (payload) => message.reply(payload),
-    ephemeral: undefined,
+    // Strip interaction-only options — plain messages can't be ephemeral.
+    reply: (payload) => {
+      const { flags, ephemeral, ...rest } = payload || {};
+      return message.reply(rest);
+    },
   };
 }

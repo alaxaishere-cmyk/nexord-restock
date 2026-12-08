@@ -18,8 +18,7 @@ const {
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
-  PermissionFlagsBits,
-} = require('discord.js');
+  PermissionFlagsBits, MessageFlags } = require('discord.js');
 
 const db = require('../utils/database');
 const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER, attachImage } = require('../utils/embeds');
@@ -165,7 +164,7 @@ async function sendDirectory(interaction, patch = {}) {
   const state = getSession(interaction.user.id);
   Object.assign(state, patch);
   const payload = buildDirectory(state);
-  payload.ephemeral = true;
+  payload.flags = MessageFlags.Ephemeral;
 
   if (interaction.deferred || interaction.replied) return interaction.editReply(payload);
   return interaction.reply(payload);
@@ -178,13 +177,13 @@ async function askQuantity(interaction, productId) {
   if (!product) {
     return interaction.reply({
       embeds: [errorEmbed('Store', 'Product Not Found', 'That product no longer exists.')],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
   if (product.stock <= 0) {
     return interaction.reply({
       embeds: [errorEmbed('Store', 'Out of Stock', `**${product.name}** is currently out of stock.`)],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
 
@@ -245,13 +244,13 @@ function paymentPayload(product, qty) {
       .setEmoji(EMOJIS.cart)
   );
 
-  return { embeds: [embed], components: [row], files, ephemeral: true };
+  return { embeds: [embed], components: [row], files, flags: MessageFlags.Ephemeral };
 }
 
 /* ------------------------------------------------------ purchase flow */
 
 async function completePurchase(interaction, method, productId, qty) {
-  await interaction.deferReply({ ephemeral: true });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const product = allProducts().find((p) => p.id === productId);
   if (!product) {
@@ -447,7 +446,7 @@ async function handleSelect(interaction) {
   if (!productId || productId === '__none__') {
     return interaction.reply({
       embeds: [errorEmbed('Store', 'Nothing Selected', 'Pick a product from the list.')],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
   return askQuantity(interaction, productId);
@@ -466,19 +465,19 @@ async function handleModal(interaction) {
   if (!product) {
     return interaction.reply({
       embeds: [errorEmbed('Store', 'Product Not Found', 'That product no longer exists.')],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
   if (!Number.isInteger(qty) || qty < 1) {
     return interaction.reply({
       embeds: [errorEmbed('Store', 'Invalid Quantity', 'Enter a whole number greater than 0.')],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
   if (qty > product.stock) {
     return interaction.reply({
       embeds: [errorEmbed('Store', 'Not Enough Stock', `Only **${product.stock}** available.`)],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
 

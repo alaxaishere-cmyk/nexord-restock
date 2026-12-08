@@ -4,7 +4,7 @@
  * /wallet — check your balance; admins can credit/debit/set balances.
  */
 
-const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 
 const db = require('../../utils/database');
 const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER } = require('../../utils/embeds');
@@ -65,13 +65,13 @@ module.exports = {
     const target = interaction.options.getUser('user') || interaction.user;
 
     if (sub === 'balance') {
-      return interaction.reply({ embeds: [balanceEmbed(target.id)], ephemeral: true });
+      return interaction.reply({ embeds: [balanceEmbed(target.id)], flags: MessageFlags.Ephemeral });
     }
 
     if (!isAdmin(interaction)) {
       return interaction.reply({
         embeds: [errorEmbed('Wallet', 'Admin Only', 'You need Administrator permission for that.')],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
 
@@ -91,12 +91,12 @@ module.exports = {
             `<@${target.id}> — **₹${newBalance}**`
           ),
         ],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     } catch (err) {
       return interaction.reply({
         embeds: [errorEmbed('Wallet', 'Failed', err.message)],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },

@@ -4,7 +4,7 @@
  * /ticket — manually open a private support ticket with a Close button.
  */
 
-const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 
 const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER } = require('../../utils/embeds');
 const { EMOJIS } = require('../../utils/emojis');
@@ -23,7 +23,7 @@ module.exports = {
   async execute(interaction) {
     const reason = interaction.options.getString('reason') || 'No reason provided';
     return openTicket(interaction.user, interaction.guild, interaction.channel, reason, (p) =>
-      interaction.reply({ ...p, ephemeral: true })
+      interaction.reply({ ...p, flags: MessageFlags.Ephemeral })
     );
   },
 

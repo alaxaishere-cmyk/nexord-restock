@@ -13,8 +13,7 @@ const {
   ButtonStyle,
   ModalBuilder,
   TextInputBuilder,
-  TextInputStyle,
-} = require('discord.js');
+  TextInputStyle, MessageFlags } = require('discord.js');
 
 const db = require('./database');
 const { buildTranscript } = require('./transcripts');
@@ -139,7 +138,7 @@ async function closeFlow(interaction) {
   if (!allowed) {
     return interaction.reply({
       embeds: [errorEmbed('Tickets', 'Not Allowed', 'Only the ticket creator or staff can close this ticket.')],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
 
@@ -152,7 +151,7 @@ async function closeFlow(interaction) {
           `${DIVIDER}\n${EMOJIS.shine} Generating the HTML transcript…\n${EMOJIS.tick} It will be DM'd to the ticket creator.`
         ),
     ],
-    ephemeral: true,
+    flags: MessageFlags.Ephemeral,
   });
 
   const channel = interaction.channel;
@@ -164,7 +163,7 @@ async function closeFlow(interaction) {
   } catch (err) {
     logger.error('Transcript generation failed', err);
     try {
-      await interaction.followUp({ content: '⚠️ Transcript failed — closing anyway in 5s.', ephemeral: true });
+      await interaction.followUp({ content: '⚠️ Transcript failed — closing anyway in 5s.', flags: MessageFlags.Ephemeral });
     } catch { /* ignore */ }
   }
 
@@ -181,7 +180,7 @@ async function closeFlow(interaction) {
       try {
         await interaction.followUp({
           content: `⚠️ I couldn't DM you the transcript (are DMs closed?). It will be dropped here in 5s.`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         await channel.send({ files: [transcript] });
       } catch { /* ignore */ }
@@ -193,7 +192,7 @@ async function closeFlow(interaction) {
   try {
     await interaction.followUp({
       content: `✅ Transcript ready. This channel will be **deleted in 5 seconds**.`,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   } catch { /* ignore */ }
 
@@ -229,14 +228,14 @@ async function handleCreditModal(interaction) {
   if (!isStaff(interaction)) {
     return interaction.reply({
       embeds: [errorEmbed('Deposit', 'Staff Only', 'Only admins can credit balances.')],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
   const amount = Number.parseFloat(interaction.fields.getTextInputValue('amount'));
   if (!Number.isFinite(amount) || amount <= 0) {
     return interaction.reply({
       embeds: [errorEmbed('Deposit', 'Invalid Amount', 'Enter a positive number.')],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
 
@@ -266,7 +265,7 @@ async function handleCreditModal(interaction) {
         .setTitle('✅ Balance Credited')
         .setDescription(`<@${targetId}> now has a balance of **₹${newBalance}**.`),
     ],
-    ephemeral: true,
+    flags: MessageFlags.Ephemeral,
   });
 }
 
