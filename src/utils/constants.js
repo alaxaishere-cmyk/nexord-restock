@@ -2,13 +2,15 @@
 
 /** Shared static content for Nexord Digital. */
 
+const { EMOJIS } = require('./emojis');
+
 const TERMS = [
-  '• All sales are **final** — no refunds once the product is delivered.',
-  '• Delivery is **instant** after payment confirmation.',
-  '• Keep your **Order Serial** safe — it identifies your ticket.',
-  '• Pay only through the UPI ID / LTC address shown inside your ticket.',
-  '• Send a **payment screenshot** inside your ticket to confirm payment.',
-  '• Chargebacks or fraud = **permanent ban** from Nexord Digital.',
+  `${EMOJIS.tick} All sales are **final** — no refunds once the product is delivered.`,
+  `${EMOJIS.legend} Delivery is **instant** after payment confirmation.`,
+  `${EMOJIS.ticket} Keep your **Order Serial** safe — it identifies your ticket.`,
+  `${EMOJIS.gems} Pay only through the UPI ID / LTC address shown inside your ticket.`,
+  `${EMOJIS.gift} Send a **payment screenshot** inside your ticket to confirm payment.`,
+  `${EMOJIS.caution} Chargebacks or fraud = **permanent ban** from Nexord Digital.`,
 ].join('\n');
 
 /** Fallback local banners when a product has no custom image URL. */

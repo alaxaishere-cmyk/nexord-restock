@@ -63,11 +63,16 @@ function showSlot(interaction, slot) {
 
   const embed = baseEmbed('UPI QR')
     .setColor(colors.gold)
-    .setTitle(`${EMOJIS.crypto} UPI QR Slot ${slot}`)
+    .setTitle(`${EMOJIS.legend} UPI QR · SLOT ${slot}`)
     .setDescription(
       upiId
-        ? `${DIVIDER}\n**UPI ID:** \`${upiId}\`\n${DIVIDER}\n**How to pay:**\n1. Open any UPI app (GPay / PhonePe / Paytm).\n2. Pay to the UPI ID above.\n3. **Send a screenshot** of the payment in your ticket.\n${DIVIDER}\n_Payment confirmation is handled by staff._`
-        : `_Slot ${slot} is empty. Set it with \`/upi qr set ${slot} <upi_id>\`._`
+        ? `${DIVIDER}\n${EMOJIS.gems} **UPI ID** — \`${upiId}\`\n${DIVIDER}\n` +
+            `${EMOJIS.tick} **HOW TO PAY**\n` +
+            `▸ Open any UPI app — GPay / PhonePe / Paytm.\n` +
+            `▸ Pay to the UPI ID above.\n` +
+            `▸ **Send a screenshot** inside your ticket.\n` +
+            `${DIVIDER}\n${EMOJIS.standard} _Payment confirmation is handled by staff._`
+        : `${DIVIDER}\n_${EMOJIS.caution} Slot ${slot} is empty — set it with \`/upi qr set ${slot} <upi_id>\`._`
     );
 
   return interaction.reply({ embeds: [embed], ephemeral: true });

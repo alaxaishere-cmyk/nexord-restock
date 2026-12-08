@@ -19,8 +19,10 @@ function balanceEmbed(userId, label = 'Wallet') {
   const balance = db.getBalance(userId);
   return baseEmbed(label)
     .setColor(colors.gold)
-    .setTitle(`${EMOJIS.crypto} Wallet Balance`)
-    .setDescription(`${DIVIDER}\n<@${userId}> — **₹${balance}**${DIVIDER}Top up with \`/deposit\`.`);
+    .setTitle(`${EMOJIS.gift} WALLET BALANCE`)
+    .setDescription(
+      `${DIVIDER}\n${EMOJIS.tick} <@${userId}>\n${EMOJIS.gems} Balance — **₹${balance}**\n${DIVIDER}\n${EMOJIS.legend} Top up instantly with \`/deposit\`.`
+    );
 }
 
 module.exports = {

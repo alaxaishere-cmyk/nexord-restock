@@ -21,18 +21,19 @@ const logger = require('../../utils/logger');
 function buildBanner() {
   const embed = baseEmbed('Store')
     .setColor(colors.gold)
-    .setTitle(`${EMOJIS.crypto} NEXORD DIGITAL`)
+    .setTitle(`${EMOJIS.cart} NEXORD DIGITAL`)
     .setDescription(
-      `Premium digital goods with **instant delivery**, verified stock and secure payments.\n` +
+      `${DIVIDER}\n` +
+        `${EMOJIS.legend} Premium digital goods — **instant delivery**, verified stock, secure payments.\n` +
         `${DIVIDER}\n` +
-        `${EMOJIS.energy} Instant • ${EMOJIS.chat} 24/7 Support • ${EMOJIS.gavel} Fair Prices\n` +
+        `${EMOJIS.boost} Instant Delivery   ${EMOJIS.tick} Verified Stock   ${EMOJIS.ticket} 24/7 Tickets\n` +
         `${DIVIDER}\n` +
-        `Click **BUY PRODUCTS** below to browse the catalogue (private panel — only you can see it).`
+        `${EMOJIS.shine} Hit **BUY PRODUCTS** below — the catalogue opens as a **private panel**, only you can see it.`
     )
     .addFields(
-      { name: 'Payments', value: 'UPI • LTC', inline: true },
-      { name: 'Delivery', value: 'Instant', inline: true },
-      { name: 'Support', value: 'Tickets', inline: true }
+      { name: `${EMOJIS.gems} Payments`, value: 'UPI  •  LTC', inline: true },
+      { name: `${EMOJIS.legend} Delivery`, value: 'Instant', inline: true },
+      { name: `${EMOJIS.ticket} Support`, value: 'Private Tickets', inline: true }
     );
 
   const files = [];
@@ -44,7 +45,7 @@ function buildBanner() {
       .setCustomId('store:open')
       .setLabel('BUY PRODUCTS')
       .setStyle(ButtonStyle.Success)
-      .setEmoji(EMOJIS.gavel)
+      .setEmoji(EMOJIS.cart)
   );
 
   return { embeds: [embed], components: [row], files };

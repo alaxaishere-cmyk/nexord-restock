@@ -17,15 +17,16 @@ const logger = require('../utils/logger');
 async function send(interaction) {
   const embed = baseEmbed('Deposit')
     .setColor(colors.gold)
-    .setTitle(`${EMOJIS.crypto} Deposit Balance`)
+    .setTitle(`${EMOJIS.gift} DEPOSIT BALANCE`)
     .setDescription(
-      `Top up your wallet and pay for products **instantly** at checkout.\n` +
-        `${DIVIDER}\n` +
-        `Choose a payment method below. A private deposit ticket will be opened for you.`
+      `${DIVIDER}\n` +
+        `${EMOJIS.legend} Top up your wallet — pay for products **instantly** at checkout.\n` +
+        `${EMOJIS.tick} Pick a method below; a **private deposit ticket** will be opened for you.\n` +
+        `${DIVIDER}`
     )
     .addFields(
-      { name: 'Accepted', value: 'UPI (India) • LTC (Global)', inline: true },
-      { name: 'Confirmation', value: 'Send a screenshot in your ticket', inline: true }
+      { name: `${EMOJIS.gems} Accepted`, value: 'UPI (India)  •  LTC (Global)', inline: true },
+      { name: `${EMOJIS.check} Confirmation`, value: 'Send a screenshot in your ticket', inline: true }
     );
 
   const files = [];
@@ -37,13 +38,17 @@ async function send(interaction) {
       .setCustomId('deposit:upi')
       .setLabel('Deposit via UPI')
       .setStyle(ButtonStyle.Success)
-      .setEmoji(EMOJIS.crypto),
+      .setEmoji(EMOJIS.gems),
     new ButtonBuilder()
       .setCustomId('deposit:ltc')
       .setLabel('Deposit via LTC')
       .setStyle(ButtonStyle.Primary)
-      .setEmoji(EMOJIS.energy),
-    new ButtonBuilder().setCustomId('store:open').setLabel('Back to Store').setStyle(ButtonStyle.Secondary)
+      .setEmoji(EMOJIS.boost),
+    new ButtonBuilder()
+      .setCustomId('store:open')
+      .setLabel('Back to Store')
+      .setStyle(ButtonStyle.Secondary)
+      .setEmoji(EMOJIS.cart)
   );
 
   const payload = { embeds: [embed], components: [row], files, ephemeral: true };
@@ -76,10 +81,12 @@ async function openDepositTicket(interaction, method) {
 
   const embed = baseEmbed('Deposit')
     .setColor(colors.gold)
-    .setTitle(`${EMOJIS.crypto} Deposit via ${method.toUpperCase()}`)
+    .setTitle(`${EMOJIS.gift} DEPOSIT · ${method.toUpperCase()}`)
     .setDescription(
-      `Hi <@${interaction.user.id}> — pay the amount you want to top up, then **send a screenshot** here.\n` +
-        `A staff member will credit your wallet.\n${DIVIDER}\n${TERMS}`
+      `${DIVIDER}\n` +
+        `Hey <@${interaction.user.id}> — pay the amount you want to top up, then **send a screenshot** here.\n` +
+        `${EMOJIS.tick} A staff member will credit your wallet.\n` +
+        `${DIVIDER}\n${TERMS}`
     );
 
   if (method === 'upi') {
@@ -87,14 +94,14 @@ async function openDepositTicket(interaction, method) {
       .map((n) => ({ slot: n, id: cfg.upiSlots[n] }))
       .filter((s) => s.id);
     embed.addFields({
-      name: `${EMOJIS.crypto} UPI IDs`,
+      name: `${EMOJIS.gems} UPI IDs`,
       value: slots.length
-        ? slots.map((s) => `**Slot ${s.slot}:** \`${s.id}\``).join('\n')
+        ? slots.map((s) => `▸ Slot ${s.slot} — \`${s.id}\``).join('\n')
         : '_No UPI ID configured yet — staff has been notified._',
     });
   } else {
     embed.addFields({
-      name: `${EMOJIS.energy} LTC Address`,
+      name: `${EMOJIS.boost} LTC Address`,
       value: cfg.ltcAddress ? `\`${cfg.ltcAddress}\`` : '_No LTC address configured yet — contact staff._',
     });
   }
@@ -122,12 +129,16 @@ async function openDepositTicket(interaction, method) {
       successEmbed(
         'Deposit',
         'Deposit Ticket Opened',
-        `Head over to <#${channel.id}>, make the payment and **send a screenshot** to get credited.`
+        `${EMOJIS.ticket} Head over to <#${channel.id}>, pay and **send a screenshot** to get credited.`
       ),
     ],
     components: [
       new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setLabel('Open Ticket').setURL(channel.url).setStyle(ButtonStyle.Link)
+        new ButtonBuilder()
+          .setLabel('Open Ticket')
+          .setURL(channel.url)
+          .setStyle(ButtonStyle.Link)
+          .setEmoji(EMOJIS.ticket)
       ),
     ],
   });

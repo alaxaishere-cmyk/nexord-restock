@@ -18,7 +18,7 @@ const {
 
 const db = require('./database');
 const { buildTranscript } = require('./transcripts');
-const { baseEmbed, errorEmbed, colors } = require('./embeds');
+const { baseEmbed, errorEmbed, colors, DIVIDER } = require('./embeds');
 const { EMOJIS } = require('./emojis');
 const logger = require('./logger');
 
@@ -114,7 +114,7 @@ function closeRow() {
       .setCustomId('ticket:close')
       .setLabel('Close Ticket')
       .setStyle(ButtonStyle.Danger)
-      .setEmoji(EMOJIS.gavel)
+      .setEmoji(EMOJIS.ticket)
   );
 }
 
@@ -124,7 +124,7 @@ function creditRow() {
       .setCustomId('deposit:credit')
       .setLabel('Credit Balance (Admin)')
       .setStyle(ButtonStyle.Success)
-      .setEmoji(EMOJIS.admin)
+      .setEmoji(EMOJIS.tick)
   );
 }
 
@@ -147,8 +147,10 @@ async function closeFlow(interaction) {
     embeds: [
       baseEmbed('Tickets')
         .setColor(colors.gold)
-        .setTitle(`${EMOJIS.ticket} Closing ticket…`)
-        .setDescription('Generating the HTML transcript and sending it to the creator…'),
+        .setTitle(`${EMOJIS.ticket} CLOSING TICKET…`)
+        .setDescription(
+          `${DIVIDER}\n${EMOJIS.shine} Generating the HTML transcript…\n${EMOJIS.tick} It will be DM'd to the ticket creator.`
+        ),
     ],
     ephemeral: true,
   });
@@ -246,7 +248,7 @@ async function handleCreditModal(interaction) {
   try {
     const embed = baseEmbed('Deposit')
       .setColor(colors.success)
-      .setTitle(`${EMOJIS.crypto} Deposit Credited`)
+      .setTitle(`${EMOJIS.gift} Deposit Credited`)
       .addFields(
         { name: 'User', value: `<@${targetId}>`, inline: true },
         { name: 'Credited', value: `₹${amount}`, inline: true },

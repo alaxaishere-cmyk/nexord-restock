@@ -50,6 +50,7 @@ module.exports = {
       if (interaction.isStringSelectMenu()) {
         const ns = interaction.customId.split(':')[0];
         if (ns === 'store') return await require('../panels/storePanel').handleSelect(interaction);
+        if (ns === 'help') return await require('../commands/Utility/help').handleSelect(interaction);
         return interaction.reply({
           embeds: [errorEmbed('System', 'Unknown Menu', 'This menu is not handled.')],
           ephemeral: true,
