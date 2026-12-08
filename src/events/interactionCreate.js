@@ -41,6 +41,8 @@ module.exports = {
             return await require('../utils/ticketManager').handleButton(interaction);
           case 'product':
             return await require('../commands/Admin/product').handleButton(interaction);
+          case 'verify':
+            return await require('../commands/Admin/verify').handleButton(interaction);
           default:
             return interaction.reply({
               embeds: [errorEmbed('System', 'Unknown Button', 'This button is not handled.')],

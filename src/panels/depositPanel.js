@@ -20,8 +20,8 @@ async function send(interaction) {
     .setTitle(`${EMOJIS.gift} DEPOSIT BALANCE`)
     .setDescription(
       `${DIVIDER}\n` +
-        `${EMOJIS.legend} Top up your wallet — pay for products **instantly** at checkout.\n` +
-        `${EMOJIS.tick} Pick a method below; a **private deposit ticket** will be opened for you.\n` +
+        `> Top up your wallet — pay for products **instantly** at checkout.\n` +
+        `> Pick a method below; a **private deposit ticket** will be opened for you.\n` +
         `${DIVIDER}`
     )
     .addFields(

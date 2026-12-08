@@ -4,6 +4,8 @@
   "ticketCategory": null,
   "storeChannel": null,
   "staffRole": null,
+  "verifiedRole": null,
+  "verifyChannel": null,
   "ltcAddress": "",
   "upiSlots": {
     "1": "",
