@@ -1,0 +1,294 @@
+'use strict';
+
+/**
+ * Ticket system: private channel creation, Close button, HTML transcripts,
+ * and admin "credit balance" flow for deposit tickets.
+ */
+
+const {
+  ChannelType,
+  PermissionFlagsBits,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
+} = require('discord.js');
+
+const db = require('./database');
+const { buildTranscript } = require('./transcripts');
+const { baseEmbed, errorEmbed, colors } = require('./embeds');
+const { EMOJIS } = require('./emojis');
+const logger = require('./logger');
+
+/* -------------------------------------------------------------- helpers */
+
+function isStaff(interaction) {
+  try {
+    if (interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) return true;
+    const cfg = db.config.load();
+    if (cfg.staffRole && interaction.member?.roles?.cache?.has(cfg.staffRole)) return true;
+  } catch (err) {
+    logger.error('isStaff check failed', err);
+  }
+  return false;
+}
+
+function sanitizeName(value) {
+  return (
+    String(value || 'user')
+      .toLowerCase()
+      .replace(/\s+/g, '-')
+      .replace(/[^a-z0-9\-_]/g, '')
+      .slice(0, 40) || 'user'
+  );
+}
+
+/** Finds (or creates) the category that holds all private tickets. */
+async function ensureTicketCategory(guild) {
+  const cfg = db.config.load();
+  if (cfg.ticketCategory) {
+    const existing = guild.channels.cache.get(cfg.ticketCategory);
+    if (existing && existing.type === ChannelType.GuildCategory) return existing;
+  }
+  const created = await guild.channels.create({
+    name: '🎫 Nexord Tickets',
+    type: ChannelType.GuildCategory,
+  });
+  db.config.update((c) => {
+    c.ticketCategory = created.id;
+    return c;
+  });
+  logger.info(`Created ticket category #${created.name}`);
+  return created;
+}
+
+function permissionOverwrites(guild, userId) {
+  const cfg = db.config.load();
+  const staffAllow = [
+    PermissionFlagsBits.ViewChannel,
+    PermissionFlagsBits.SendMessages,
+    PermissionFlagsBits.ReadMessageHistory,
+    PermissionFlagsBits.AttachFiles,
+    PermissionFlagsBits.EmbedLinks,
+    PermissionFlagsBits.ManageMessages,
+  ];
+  const overwrites = [
+    { id: guild.id, deny: [PermissionFlagsBits.ViewChannel] },
+    {
+      id: userId,
+      allow: [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.ReadMessageHistory,
+        PermissionFlagsBits.AttachFiles,
+        PermissionFlagsBits.EmbedLinks,
+      ],
+    },
+  ];
+  if (cfg.staffRole) overwrites.push({ id: cfg.staffRole, allow: staffAllow });
+  return overwrites;
+}
+
+/**
+ * Creates a private ticket channel and registers it in the database.
+ * @returns {Promise<import('discord.js').GuildTextBasedChannel>}
+ */
+async function createTicketChannel(guild, { name, userId, type, meta = {} }) {
+  const category = await ensureTicketCategory(guild);
+  const channel = await guild.channels.create({
+    name: name.slice(0, 100),
+    type: ChannelType.GuildText,
+    parent: category.id,
+    permissionOverwrites: permissionOverwrites(guild, userId),
+    reason: `Nexord ticket (${type}) for ${userId}`,
+  });
+  db.addTicket(channel.id, { creatorId: userId, type, meta });
+  return channel;
+}
+
+function closeRow() {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('ticket:close')
+      .setLabel('Close Ticket')
+      .setStyle(ButtonStyle.Danger)
+      .setEmoji(EMOJIS.gavel)
+  );
+}
+
+function creditRow() {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('deposit:credit')
+      .setLabel('Credit Balance (Admin)')
+      .setStyle(ButtonStyle.Success)
+      .setEmoji(EMOJIS.admin)
+  );
+}
+
+/* ------------------------------------------------------- close flow */
+
+async function closeFlow(interaction) {
+  const entry = db.getTicket(interaction.channelId);
+  const creatorId = entry?.creatorId;
+
+  const allowed =
+    interaction.user.id === creatorId || isStaff(interaction) || !creatorId;
+  if (!allowed) {
+    return interaction.reply({
+      embeds: [errorEmbed('Tickets', 'Not Allowed', 'Only the ticket creator or staff can close this ticket.')],
+      ephemeral: true,
+    });
+  }
+
+  await interaction.reply({
+    embeds: [
+      baseEmbed('Tickets')
+        .setColor(colors.gold)
+        .setTitle(`${EMOJIS.ticket} Closing ticket…`)
+        .setDescription('Generating the HTML transcript and sending it to the creator…'),
+    ],
+    ephemeral: true,
+  });
+
+  const channel = interaction.channel;
+
+  // 1) Generate transcript
+  let transcript;
+  try {
+    transcript = await buildTranscript(channel);
+  } catch (err) {
+    logger.error('Transcript generation failed', err);
+    try {
+      await interaction.followUp({ content: '⚠️ Transcript failed — closing anyway in 5s.', ephemeral: true });
+    } catch { /* ignore */ }
+  }
+
+  // 2) DM the transcript to the ticket creator
+  if (transcript && creatorId) {
+    try {
+      const user = await interaction.client.users.fetch(creatorId);
+      await user.send({
+        content: `${EMOJIS.ticket} Transcript for **#${channel.name}**`,
+        files: [transcript],
+      });
+    } catch (err) {
+      logger.warn(`Could not DM transcript to ${creatorId}: ${err.message}`);
+      try {
+        await interaction.followUp({
+          content: `⚠️ I couldn't DM you the transcript (are DMs closed?). It will be dropped here in 5s.`,
+          ephemeral: true,
+        });
+        await channel.send({ files: [transcript] });
+      } catch { /* ignore */ }
+    }
+  }
+
+  // 3) Delete the channel 5 seconds later
+  db.removeTicket(interaction.channelId);
+  try {
+    await interaction.followUp({
+      content: `✅ Transcript ready. This channel will be **deleted in 5 seconds**.`,
+      ephemeral: true,
+    });
+  } catch { /* ignore */ }
+
+  setTimeout(async () => {
+    try {
+      await channel.delete('Nexord ticket closed');
+    } catch (err) {
+      logger.error(`Failed to delete ticket channel ${channel.id}`, err);
+    }
+  }, 5000);
+}
+
+/* -------------------------------------------- deposit credit (admin) */
+
+async function askCreditAmount(interaction) {
+  const modal = new ModalBuilder()
+    .setCustomId('deposit:credit')
+    .setTitle('Credit Deposit to Wallet')
+    .addComponents(
+      new ActionRowBuilder().addComponents(
+        new TextInputBuilder()
+          .setCustomId('amount')
+          .setLabel('Amount to credit (₹)')
+          .setPlaceholder('e.g. 500')
+          .setStyle(TextInputStyle.Short)
+          .setRequired(true)
+      )
+    );
+  await interaction.showModal(modal);
+}
+
+async function handleCreditModal(interaction) {
+  if (!isStaff(interaction)) {
+    return interaction.reply({
+      embeds: [errorEmbed('Deposit', 'Staff Only', 'Only admins can credit balances.')],
+      ephemeral: true,
+    });
+  }
+  const amount = Number.parseFloat(interaction.fields.getTextInputValue('amount'));
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return interaction.reply({
+      embeds: [errorEmbed('Deposit', 'Invalid Amount', 'Enter a positive number.')],
+      ephemeral: true,
+    });
+  }
+
+  const entry = db.getTicket(interaction.channelId);
+  const targetId = entry?.meta?.userId || entry?.creatorId || interaction.user.id;
+  const newBalance = db.credit(targetId, amount);
+
+  // Reflect it on the ticket message
+  try {
+    const embed = baseEmbed('Deposit')
+      .setColor(colors.success)
+      .setTitle(`${EMOJIS.crypto} Deposit Credited`)
+      .addFields(
+        { name: 'User', value: `<@${targetId}>`, inline: true },
+        { name: 'Credited', value: `₹${amount}`, inline: true },
+        { name: 'New Balance', value: `₹${newBalance}`, inline: true },
+      );
+    await interaction.message.edit({ embeds: [embed], components: [] });
+  } catch (err) {
+    logger.warn(`Could not edit deposit message: ${err.message}`);
+  }
+
+  return interaction.reply({
+    embeds: [
+      baseEmbed('Deposit')
+        .setColor(colors.success)
+        .setTitle('✅ Balance Credited')
+        .setDescription(`<@${targetId}> now has a balance of **₹${newBalance}**.`),
+    ],
+    ephemeral: true,
+  });
+}
+
+/* --------------------------------------------------- interaction router */
+
+async function handleButton(interaction) {
+  const action = interaction.customId.split(':')[1];
+  if (action === 'close') return closeFlow(interaction);
+  if (action === 'credit') return askCreditAmount(interaction);
+  throw new Error(`Unknown ticket action: ${action}`);
+}
+
+async function handleModal(interaction) {
+  if (interaction.customId === 'deposit:credit') return handleCreditModal(interaction);
+  throw new Error(`Unknown ticket modal: ${interaction.customId}`);
+}
+
+module.exports = {
+  isStaff,
+  sanitizeName,
+  ensureTicketCategory,
+  createTicketChannel,
+  closeRow,
+  creditRow,
+  handleButton,
+  handleModal,
+};

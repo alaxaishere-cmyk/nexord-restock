@@ -1,0 +1,26 @@
+{
+  "name": "nexord-digital",
+  "version": "1.0.0",
+  "description": "Nexord Digital - Premium single-server Discord auto-buy store bot (discord.js v14)",
+  "main": "src/index.js",
+  "scripts": {
+    "setup": "node setup.js",
+    "start": "node src/index.js",
+    "deploy": "node src/utils/deployCommands.js",
+    "check": "node scripts/check.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "discord.js": "^14.16.3",
+    "discord-html-transcripts": "3.2.0",
+    "dotenv": "^16.4.5"
+  },
+  "overrides": {
+    "discord-html-transcripts": {
+      "undici": "6.29.2"
+    }
+  }
+}

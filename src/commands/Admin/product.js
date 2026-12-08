@@ -1,0 +1,328 @@
+'use strict';
+
+/**
+ * /product — catalogue management (add via modal prompts, stock, list, remove).
+ * Also fires automatic restock alerts when stock is added.
+ */
+
+const {
+  SlashCommandBuilder,
+  PermissionFlagsBits,
+  ActionRowBuilder,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
+  EmbedBuilder,
+} = require('discord.js');
+
+const db = require('../../utils/database');
+const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER } = require('../../utils/embeds');
+const { EMOJIS } = require('../../utils/emojis');
+const { notifyRestock } = require('../../utils/restock');
+const ticketManager = require('../../utils/ticketManager');
+const logger = require('../../utils/logger');
+
+/** In-flight `/product add` drafts: userId -> draft */
+const drafts = new Map();
+
+/* ------------------------------------------------------------ helpers */
+
+function findProduct(id) {
+  return db.products.load().products.find((p) => p.id.toLowerCase() === String(id).toLowerCase());
+}
+
+function isNumber(v) {
+  return v !== '' && Number.isFinite(Number(v));
+}
+
+async function ensureAdmin(message) {
+  if (message.member?.permissions?.has(PermissionFlagsBits.Administrator)) return true;
+  await message.reply({
+    embeds: [errorEmbed('Products', 'Admin Only', 'You need Administrator permission for that.')],
+  });
+  return false;
+}
+
+/* --------------------------------------------------- add: modal step 1 */
+
+async function askStep1(interaction) {
+  const modal = new ModalBuilder()
+    .setCustomId('product:add:s1')
+    .setTitle('Add Product (1/2)')
+    .addComponents(
+      row('name', 'Product Name', 'e.g. Nitro 1 Month', TextInputStyle.Short, true),
+      row('nickname', 'Ticket Nickname', 'e.g. nitro1m', TextInputStyle.Short, true),
+      row('category', 'Category', 'e.g. Nitro, Streaming, Gaming, Badges', TextInputStyle.Short, true),
+      row('banner', 'Banner Image URL (optional)', 'https://… (blank = auto banner)', TextInputStyle.Short, false)
+    );
+  await interaction.showModal(modal);
+}
+
+function row(id, label, placeholder, style, required) {
+  return new ActionRowBuilder().addComponents(
+    new TextInputBuilder().setCustomId(id).setLabel(label).setPlaceholder(placeholder).setStyle(style).setRequired(required)
+  );
+}
+
+/* --------------------------------------------------- add: modal step 2 */
+
+async function askStep2(interaction, draft) {
+  const modal = new ModalBuilder()
+    .setCustomId('product:add:s2')
+    .setTitle('Add Product (2/2)')
+    .addComponents(
+      row('priceINR', 'Price (INR)', 'e.g. 199', TextInputStyle.Short, true),
+      row('priceUSD', 'Price (USD)', 'e.g. 2.49', TextInputStyle.Short, true),
+      row('stock', 'Starting Stock', 'e.g. 10', TextInputStyle.Short, true)
+    );
+  await interaction.showModal(modal);
+  drafts.set(interaction.user.id, draft);
+}
+
+/* -------------------------------------------------------- modal router */
+
+async function handleModal(interaction) {
+  const step = interaction.customId.split(':')[2];
+
+  if (step === 's1') {
+    const draft = {
+      name: interaction.fields.getTextInputValue('name').trim(),
+      nickname: interaction.fields.getTextInputValue('nickname').trim(),
+      category: interaction.fields.getTextInputValue('category').trim(),
+      banner: interaction.fields.getTextInputValue('banner').trim(),
+    };
+    if (!draft.name || !draft.nickname || !draft.category) {
+      return interaction.reply({
+        embeds: [errorEmbed('Products', 'Missing Fields', 'Name, nickname and category are required.')],
+        ephemeral: true,
+      });
+    }
+    return askStep2(interaction, draft);
+  }
+
+  if (step === 's2') {
+    const draft = drafts.get(interaction.user.id);
+    if (!draft) {
+      return interaction.reply({
+        embeds: [errorEmbed('Products', 'Session Expired', 'Run `/product add` again.')],
+        ephemeral: true,
+      });
+    }
+    drafts.delete(interaction.user.id);
+
+    const priceINR = Number(interaction.fields.getTextInputValue('priceINR'));
+    const priceUSD = Number(interaction.fields.getTextInputValue('priceUSD'));
+    const stock = Number.parseInt(interaction.fields.getTextInputValue('stock'), 10);
+
+    if (!isNumber(priceINR) || priceINR < 0 || !isNumber(priceUSD) || priceUSD < 0 || !Number.isInteger(stock) || stock < 0) {
+      return interaction.reply({
+        embeds: [errorEmbed('Products', 'Invalid Numbers', 'Prices must be ≥ 0 and stock must be a whole number ≥ 0.')],
+        ephemeral: true,
+      });
+    }
+
+    const id = `P${db.nextProductId()}`;
+    const product = {
+      id,
+      name: draft.name.slice(0, 100),
+      nickname: draft.nickname.slice(0, 60),
+      category: draft.category.slice(0, 50),
+      banner: /^https?:\/\//i.test(draft.banner) ? draft.banner : '',
+      priceINR: Math.round(priceINR * 100) / 100,
+      priceUSD: Math.round(priceUSD * 100) / 100,
+      stock,
+      createdAt: Date.now(),
+      createdBy: interaction.user.id,
+    };
+
+    db.products.update((doc) => {
+      doc.products.push(product);
+    });
+    logger.info(`Product added: ${id} ${product.name} (stock ${stock})`);
+
+    if (stock > 0) await notifyRestock(interaction.guild, product, stock);
+
+    return interaction.reply({
+      embeds: [
+        successEmbed(
+          'Products',
+          'Product Added',
+          `${DIVIDER}\n**ID:** \`${id}\`\n**Name:** ${product.name}\n**Nickname:** ${product.nickname}\n**Category:** ${product.category}\n**Price:** ₹${product.priceINR} / $${product.priceUSD}\n**Stock:** ${product.stock}`
+        ),
+      ],
+      ephemeral: true,
+    });
+  }
+
+  throw new Error(`Unknown product modal: ${interaction.customId}`);
+}
+
+/* --------------------------------------------------------- subcommands */
+
+async function addStock(interaction, id, qty) {
+  const product = findProduct(id);
+  if (!product) {
+    return interaction.reply({
+      embeds: [errorEmbed('Products', 'Not Found', `No product with ID \`${id}\`.`)],
+      ephemeral: true,
+    });
+  }
+  if (!Number.isInteger(qty) || qty <= 0) {
+    return interaction.reply({
+      embeds: [errorEmbed('Products', 'Invalid Quantity', 'Stock amount must be a positive whole number.')],
+      ephemeral: true,
+    });
+  }
+
+  const updated = db.products.update((doc) => {
+    const p = doc.products.find((x) => x.id === product.id);
+    p.stock += qty;
+    return p;
+  });
+
+  logger.info(`Stock added: ${product.id} +${qty} → ${updated.stock}`);
+  await notifyRestock(interaction.guild, updated, qty);
+
+  return interaction.reply({
+    embeds: [
+      successEmbed(
+        'Products',
+        'Stock Updated',
+        `**${updated.name}** (+${qty})\nTotal available: **${updated.stock}**\nRestock alert sent${db.config.load().restockChannel ? ' to the restock channel' : ' (no restock channel set — `/restock set`)'}.`
+      ),
+    ],
+    ephemeral: true,
+  });
+}
+
+async function listProducts(interaction) {
+  const products = db.products.load().products;
+  if (!products.length) {
+    return interaction.reply({
+      embeds: [baseEmbed('Products').setTitle(`${EMOJIS.admin} Product List`).setDescription('_No products yet. Use `/product add`._')],
+      ephemeral: true,
+    });
+  }
+
+  const embed = baseEmbed('Products').setTitle(`${EMOJIS.admin} Product List (${products.length})`);
+  const lines = products.map(
+    (p) => `\`${p.id}\` • **${p.name}** • ${p.category} • ₹${p.priceINR}/$${p.priceUSD} • Stock: **${p.stock}**`
+  );
+
+  // Chunk into ≤25 field-sized description blocks (max ~3500 chars per embed).
+  const chunks = [];
+  let current = '';
+  for (const line of lines) {
+    if ((current + line).length > 3500) {
+      chunks.push(current);
+      current = '';
+    }
+    current += `${line}\n`;
+  }
+  if (current) chunks.push(current);
+
+  embed.setDescription(chunks[0]);
+  for (let i = 1; i < Math.min(chunks.length, 3); i++) {
+    embed.addFields({ name: `Page ${i + 1}`, value: chunks[i].slice(0, 1024) });
+  }
+
+  return interaction.reply({ embeds: [embed], ephemeral: true });
+}
+
+async function removeProduct(interaction, id) {
+  const product = findProduct(id);
+  if (!product) {
+    return interaction.reply({
+      embeds: [errorEmbed('Products', 'Not Found', `No product with ID \`${id}\`.`)],
+      ephemeral: true,
+    });
+  }
+  db.products.update((doc) => {
+    doc.products = doc.products.filter((p) => p.id !== product.id);
+  });
+  logger.info(`Product removed: ${product.id} ${product.name}`);
+  return interaction.reply({
+    embeds: [successEmbed('Products', 'Product Removed', `**${product.name}** (\`${product.id}\`) has been removed.`)],
+    ephemeral: true,
+  });
+}
+
+/* ------------------------------------------------------------- execute */
+
+module.exports = {
+  category: 'Admin',
+  aliases: ['product', 'prod'],
+
+  data: new SlashCommandBuilder()
+    .setName('product')
+    .setDescription('Manage the product catalogue')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addSubcommand((sub) => sub.setName('add').setDescription('Add a product (guided prompts)'))
+    .addSubcommand((sub) =>
+      sub
+        .setName('stock')
+        .setDescription('Add stock to a product (triggers restock alert)')
+        .addStringOption((o) => o.setName('id').setDescription('Product ID (e.g. P1)').setRequired(true))
+        .addIntegerOption((o) => o.setName('qty').setDescription('Amount to add').setRequired(true).setMinValue(1))
+    )
+    .addSubcommand((sub) => sub.setName('list').setDescription('List all products'))
+    .addSubcommand((sub) =>
+      sub
+        .setName('remove')
+        .setDescription('Remove a product')
+        .addStringOption((o) => o.setName('id').setDescription('Product ID').setRequired(true))
+    ),
+
+  async execute(interaction) {
+    const sub = interaction.options.getSubcommand();
+    if (sub === 'add') return askStep1(interaction);
+    if (sub === 'stock') return addStock(interaction, interaction.options.getString('id'), interaction.options.getInteger('qty'));
+    if (sub === 'list') return listProducts(interaction);
+    if (sub === 'remove') return removeProduct(interaction, interaction.options.getString('id'));
+  },
+
+  handleModal,
+
+  /* --------------------------------------------------- prefix commands */
+
+  async messageExecute(message, args) {
+    const sub = (args[0] || 'list').toLowerCase();
+
+    if (sub === 'add') {
+      return message.reply({
+        embeds: [baseEmbed('Products').setDescription('Use the slash command **`/product add`** — it opens guided prompts.')],
+      });
+    }
+    if (sub === 'list') return listProducts({ ...wrap(message), reply: (p) => message.reply(p) });
+    if (sub === 'stock') {
+      if (!(await ensureAdmin(message))) return;
+      const [, id, qtyRaw] = args;
+      if (!id || !qtyRaw) return message.reply({ embeds: [errorEmbed('Products', 'Usage', '`!product stock <id> <qty>`')] });
+      return addStock(wrap(message), id, Number.parseInt(qtyRaw, 10));
+    }
+    if (sub === 'remove') {
+      if (!(await ensureAdmin(message))) return;
+      const [, id] = args;
+      if (!id) return message.reply({ embeds: [errorEmbed('Products', 'Usage', '`!product remove <id>`')] });
+      return removeProduct(wrap(message), id);
+    }
+    return message.reply({ embeds: [errorEmbed('Products', 'Unknown', 'Usage: `!product <add|stock|list|remove>`')] });
+  },
+};
+
+/**
+ * Minimal interaction-like wrapper so prefix commands can reuse the same
+ * handlers written for slash interactions.
+ */
+function wrap(message) {
+  return {
+    guild: message.guild,
+    channel: message.channel,
+    user: message.author,
+    member: message.member,
+    client: message.client,
+    commandName: 'product',
+    reply: (payload) => message.reply(payload),
+    ephemeral: undefined,
+  };
+}

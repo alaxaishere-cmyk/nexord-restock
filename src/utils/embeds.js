@@ -1,0 +1,86 @@
+'use strict';
+
+/**
+ * Embed builders + local asset helpers.
+ * Theme: premium dark mode with gold accents.
+ */
+
+const fs = require('fs');
+const path = require('path');
+const { EmbedBuilder, AttachmentBuilder } = require('discord.js');
+
+const ASSETS_DIR = path.join(__dirname, '..', 'assets');
+
+const colors = {
+  gold: 0xf1c40f,
+  success: 0x57f287,
+  error: 0xed4245,
+  blurple: 0x5865f2,
+  dark: 0x2b2d31,
+  white: 0xffffff,
+};
+
+const DIVIDER = '────────────';
+
+/** Base embed: gold accent + "Nexord Digital • [System]" footer. */
+function baseEmbed(system = 'System') {
+  return new EmbedBuilder()
+    .setColor(colors.gold)
+    .setFooter({ text: `Nexord Digital • ${system}` })
+    .setTimestamp();
+}
+
+function successEmbed(system, title, description) {
+  return baseEmbed(system)
+    .setColor(colors.success)
+    .setTitle(`✅ ${title}`)
+    .setDescription(description);
+}
+
+function errorEmbed(system, title, description) {
+  return baseEmbed(system)
+    .setColor(colors.error)
+    .setTitle(`❌ ${title}`)
+    .setDescription(description);
+}
+
+/* --------------------------------------------------------------- assets */
+
+function assetPath(name) {
+  return path.join(ASSETS_DIR, name);
+}
+
+function assetExists(name) {
+  try {
+    return fs.existsSync(assetPath(name));
+  } catch {
+    return false;
+  }
+}
+
+function assetFile(name) {
+  return new AttachmentBuilder(assetPath(name), { name });
+}
+
+/**
+ * Attaches a local asset to an embed as `attachment://<name>`.
+ * Returns the AttachmentBuilder (or null when the file is missing).
+ */
+function attachImage(embed, name) {
+  if (!name || !assetExists(name)) return null;
+  embed.setImage(`attachment://${name}`);
+  return assetFile(name);
+}
+
+module.exports = {
+  colors,
+  DIVIDER,
+  baseEmbed,
+  successEmbed,
+  errorEmbed,
+  ASSETS_DIR,
+  assetPath,
+  assetExists,
+  assetFile,
+  attachImage,
+};

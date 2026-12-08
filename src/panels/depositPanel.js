@@ -1,0 +1,143 @@
+'use strict';
+
+/**
+ * Deposit Balance panel (ephemeral).
+ * UPI / LTC → private "Deposit" ticket channel + ping.
+ */
+
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+
+const db = require('../utils/database');
+const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER, attachImage } = require('../utils/embeds');
+const { EMOJIS } = require('../utils/emojis');
+const { TERMS, DEPOSIT_IMAGE } = require('../utils/constants');
+const ticketManager = require('../utils/ticketManager');
+const logger = require('../utils/logger');
+
+async function send(interaction) {
+  const embed = baseEmbed('Deposit')
+    .setColor(colors.gold)
+    .setTitle(`${EMOJIS.crypto} Deposit Balance`)
+    .setDescription(
+      `Top up your wallet and pay for products **instantly** at checkout.\n` +
+        `${DIVIDER}\n` +
+        `Choose a payment method below. A private deposit ticket will be opened for you.`
+    )
+    .addFields(
+      { name: 'Accepted', value: 'UPI (India) • LTC (Global)', inline: true },
+      { name: 'Confirmation', value: 'Send a screenshot in your ticket', inline: true }
+    );
+
+  const files = [];
+  const img = attachImage(embed, DEPOSIT_IMAGE);
+  if (img) files.push(img);
+
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('deposit:upi')
+      .setLabel('Deposit via UPI')
+      .setStyle(ButtonStyle.Success)
+      .setEmoji(EMOJIS.crypto),
+    new ButtonBuilder()
+      .setCustomId('deposit:ltc')
+      .setLabel('Deposit via LTC')
+      .setStyle(ButtonStyle.Primary)
+      .setEmoji(EMOJIS.energy),
+    new ButtonBuilder().setCustomId('store:open').setLabel('Back to Store').setStyle(ButtonStyle.Secondary)
+  );
+
+  const payload = { embeds: [embed], components: [row], files, ephemeral: true };
+  if (interaction.deferred || interaction.replied) return interaction.editReply(payload);
+  return interaction.reply(payload);
+}
+
+async function openDepositTicket(interaction, method) {
+  await interaction.deferReply({ ephemeral: true });
+
+  const cfg = db.config.load();
+  const serial = db.formatSerial(db.nextSerial());
+  const username = ticketManager.sanitizeName(interaction.user.username);
+  const channelName = `Deposit-${serial}-${username}`.slice(0, 100);
+
+  let channel;
+  try {
+    channel = await ticketManager.createTicketChannel(interaction.guild, {
+      name: channelName,
+      userId: interaction.user.id,
+      type: 'deposit',
+      meta: { serial, method, userId: interaction.user.id },
+    });
+  } catch (err) {
+    logger.error('Deposit ticket creation failed', err);
+    return interaction.editReply({
+      embeds: [errorEmbed('Deposit', 'Failed', 'Could not create a deposit ticket. Please contact staff.')],
+    });
+  }
+
+  const embed = baseEmbed('Deposit')
+    .setColor(colors.gold)
+    .setTitle(`${EMOJIS.crypto} Deposit via ${method.toUpperCase()}`)
+    .setDescription(
+      `Hi <@${interaction.user.id}> — pay the amount you want to top up, then **send a screenshot** here.\n` +
+        `A staff member will credit your wallet.\n${DIVIDER}\n${TERMS}`
+    );
+
+  if (method === 'upi') {
+    const slots = [1, 2, 3, 4]
+      .map((n) => ({ slot: n, id: cfg.upiSlots[n] }))
+      .filter((s) => s.id);
+    embed.addFields({
+      name: `${EMOJIS.crypto} UPI IDs`,
+      value: slots.length
+        ? slots.map((s) => `**Slot ${s.slot}:** \`${s.id}\``).join('\n')
+        : '_No UPI ID configured yet — staff has been notified._',
+    });
+  } else {
+    embed.addFields({
+      name: `${EMOJIS.energy} LTC Address`,
+      value: cfg.ltcAddress ? `\`${cfg.ltcAddress}\`` : '_No LTC address configured yet — contact staff._',
+    });
+  }
+
+  const files = [];
+  const img = attachImage(embed, DEPOSIT_IMAGE);
+  if (img) files.push(img);
+
+  try {
+    await channel.send({
+      content: `<@${interaction.user.id}>`,
+      embeds: [embed],
+      components: [ticketManager.closeRow(), ticketManager.creditRow()],
+      files,
+      allowedMentions: { parse: ['users'] },
+    });
+  } catch (err) {
+    logger.error('Failed to post deposit embed', err);
+  }
+
+  logger.info(`Deposit ticket ${serial} (${method}) → #${channel.name}`);
+
+  return interaction.editReply({
+    embeds: [
+      successEmbed(
+        'Deposit',
+        'Deposit Ticket Opened',
+        `Head over to <#${channel.id}>, make the payment and **send a screenshot** to get credited.`
+      ),
+    ],
+    components: [
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setLabel('Open Ticket').setURL(channel.url).setStyle(ButtonStyle.Link)
+      ),
+    ],
+  });
+}
+
+async function handleButton(interaction) {
+  const action = interaction.customId.split(':')[1];
+  if (action === 'upi') return openDepositTicket(interaction, 'upi');
+  if (action === 'ltc') return openDepositTicket(interaction, 'ltc');
+  throw new Error(`Unknown deposit action: ${action}`);
+}
+
+module.exports = { send, handleButton };

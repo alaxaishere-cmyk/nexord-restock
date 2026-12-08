@@ -1,0 +1,49 @@
+'use strict';
+
+/**
+ * Prefix command dispatcher (`!command`). Supports every command that exports
+ * a `messageExecute(message, args)` function.
+ */
+
+const logger = require('../utils/logger');
+const { errorEmbed } = require('../utils/embeds');
+
+module.exports = {
+  name: 'messageCreate',
+
+  async execute(message) {
+    try {
+      if (!message.guild || message.author.bot) return;
+
+      const prefix = process.env.PREFIX || '!';
+      if (!message.content.startsWith(prefix)) return;
+
+      const args = message.content.slice(prefix.length).trim().split(/\s+/).filter(Boolean);
+      const name = args.shift()?.toLowerCase();
+      if (!name) return;
+
+      const client = message.client;
+      const command =
+        client.commands.get(name) ||
+        client.commands.find((c) => Array.isArray(c.aliases) && c.aliases.includes(name));
+
+      if (!command) return;
+      if (typeof command.messageExecute !== 'function') {
+        return message.reply({
+          embeds: [errorEmbed('System', 'Slash Only', `**/${command.data.name}** only works as a slash command.`)],
+        });
+      }
+
+      await command.messageExecute(message, args);
+    } catch (err) {
+      logger.error(`Prefix command failed (msg=${message.id})`, err);
+      try {
+        await message.reply({
+          embeds: [errorEmbed('System', 'Command Failed', 'An error occurred while running that command.')],
+        });
+      } catch {
+        /* ignore */
+      }
+    }
+  },
+};

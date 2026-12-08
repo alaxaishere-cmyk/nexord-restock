@@ -1,0 +1,129 @@
+'use strict';
+
+/**
+ * /upi qr — UPI QR slot system (slots 1–4).
+ *   /upi qr set <slot> <upi_id>   — save a UPI ID
+ *   /upi qr slot <slot>           — display a saved UPI ID
+ */
+
+const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+
+const db = require('../../utils/database');
+const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER } = require('../../utils/embeds');
+const { EMOJIS } = require('../../utils/emojis');
+const logger = require('../../utils/logger');
+
+function validSlot(slot) {
+  return Number.isInteger(slot) && slot >= 1 && slot <= 4;
+}
+
+function setSlot(interaction, slot, upiId) {
+  if (!validSlot(slot)) {
+    return interaction.reply({
+      embeds: [errorEmbed('UPI QR', 'Invalid Slot', 'Slots range from **1 to 4** only.')],
+      ephemeral: true,
+    });
+  }
+  const clean = upiId.trim();
+  if (!clean || clean.length > 100) {
+    return interaction.reply({
+      embeds: [errorEmbed('UPI QR', 'Invalid UPI ID', 'Provide a valid UPI ID (e.g. `name@upi`).')],
+      ephemeral: true,
+    });
+  }
+
+  db.config.update((cfg) => {
+    cfg.upiSlots = cfg.upiSlots || { 1: '', 2: '', 3: '', 4: '' };
+    cfg.upiSlots[slot] = clean;
+    return cfg;
+  });
+  logger.info(`UPI slot ${slot} set to ${clean}`);
+
+  return interaction.reply({
+    embeds: [
+      successEmbed(
+        'UPI QR',
+        `UPI ID Saved — Slot ${slot}`,
+        `${DIVIDER}\n**Slot:** ${slot}\n**UPI ID:** \`${clean}\`\n\nCustomers will see this ID in their payment ticket.`
+      ),
+    ],
+    ephemeral: true,
+  });
+}
+
+function showSlot(interaction, slot) {
+  if (!validSlot(slot)) {
+    return interaction.reply({
+      embeds: [errorEmbed('UPI QR', 'Invalid Slot', 'Slots range from **1 to 4** only.')],
+      ephemeral: true,
+    });
+  }
+  const cfg = db.config.load();
+  const upiId = (cfg.upiSlots || {})[slot] || '';
+
+  const embed = baseEmbed('UPI QR')
+    .setColor(colors.gold)
+    .setTitle(`${EMOJIS.crypto} UPI QR Slot ${slot}`)
+    .setDescription(
+      upiId
+        ? `${DIVIDER}\n**UPI ID:** \`${upiId}\`\n${DIVIDER}\n**How to pay:**\n1. Open any UPI app (GPay / PhonePe / Paytm).\n2. Pay to the UPI ID above.\n3. **Send a screenshot** of the payment in your ticket.\n${DIVIDER}\n_Payment confirmation is handled by staff._`
+        : `_Slot ${slot} is empty. Set it with \`/upi qr set ${slot} <upi_id>\`._`
+    );
+
+  return interaction.reply({ embeds: [embed], ephemeral: true });
+}
+
+module.exports = {
+  category: 'Admin',
+  aliases: ['upi'],
+
+  data: new SlashCommandBuilder()
+    .setName('upi')
+    .setDescription('UPI QR slot management')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addSubcommandGroup((group) =>
+      group
+        .setName('qr')
+        .setDescription('UPI QR slots (1–4)')
+        .addSubcommand((sub) =>
+          sub
+            .setName('set')
+            .setDescription('Save a UPI ID into a slot')
+            .addIntegerOption((o) => o.setName('slot_number').setDescription('Slot 1–4').setRequired(true).setMinValue(1).setMaxValue(4))
+            .addStringOption((o) => o.setName('upi_id').setDescription('UPI ID (e.g. name@upi)').setRequired(true))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('slot')
+            .setDescription('Display a saved UPI ID')
+            .addIntegerOption((o) => o.setName('slot_number').setDescription('Slot 1–4').setRequired(true).setMinValue(1).setMaxValue(4))
+        )
+    ),
+
+  async execute(interaction) {
+    const group = interaction.options.getSubcommandGroup();
+    const sub = interaction.options.getSubcommand();
+    if (group !== 'qr') return;
+    if (sub === 'set') return setSlot(interaction, interaction.options.getInteger('slot_number'), interaction.options.getString('upi_id'));
+    if (sub === 'slot') return showSlot(interaction, interaction.options.getInteger('slot_number'));
+  },
+
+  async messageExecute(message, args) {
+    if (!message.member?.permissions?.has(PermissionFlagsBits.Administrator)) {
+      return message.reply({ embeds: [errorEmbed('UPI QR', 'Admin Only', 'You need Administrator permission.')] });
+    }
+    const action = (args[0] || '').toLowerCase();
+    const slot = Number.parseInt(args[1], 10);
+
+    if (action === 'set') {
+      const upiId = args[2];
+      if (!upiId) return message.reply({ embeds: [errorEmbed('UPI QR', 'Usage', '`!upi set <slot> <upi_id>`')] });
+      return setSlot({ reply: (p) => message.reply(p) }, slot, upiId);
+    }
+    if (action === 'slot') {
+      if (!Number.isInteger(slot)) return message.reply({ embeds: [errorEmbed('UPI QR', 'Usage', '`!upi slot <1-4>`')] });
+      return showSlot({ reply: (p) => message.reply(p) }, slot);
+    }
+    return message.reply({ embeds: [errorEmbed('UPI QR', 'Usage', '`!upi set <slot> <upi_id>` • `!upi slot <1-4>`')] });
+  },
+};
