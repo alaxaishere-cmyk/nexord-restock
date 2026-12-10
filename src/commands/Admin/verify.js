@@ -220,6 +220,18 @@ function runStatus(interaction) {
 
 /* --------------------------------------------------------- claim button */
 
+/** 🎫 Open Ticket shortcut shown after verifying. */
+function openTicketRow() {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('ticket:open')
+      .setLabel('Open Ticket')
+      .setStyle(ButtonStyle.Success)
+      .setEmoji(EMOJIS.ticket)
+  );
+}
+
+
 async function handleButton(interaction) {
   if (interaction.customId !== 'verify:claim') {
     throw new Error(`Unknown verify button: ${interaction.customId}`);
@@ -253,6 +265,7 @@ async function handleButton(interaction) {
           `${quote('You already have access — enjoy!')}`
         ),
       ],
+      components: [openTicketRow()],
     });
   }
 
@@ -282,6 +295,7 @@ async function handleButton(interaction) {
         `${DIVIDER}\n${quote('Welcome! **All channels** are now unlocked for you.')}\n${DIVIDER}`
       ),
     ],
+    components: [openTicketRow()],
   });
 }
 

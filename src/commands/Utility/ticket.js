@@ -1,15 +1,27 @@
 'use strict';
 
 /**
- * /ticket — manually open a private support ticket with a Close button.
+ * /ticket — support tickets.
+ *   open [reason] → private ticket channel with a Close button
+ *   panel         → posts the PUBLIC container panel (🎫 Open Ticket)
+ * When a Verified role is configured, tickets are verify-gated: users must
+ * press Verify first (panel button, verify shortcut or /ticket open).
  */
 
-const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
-const { respond, boxify } = require('../../utils/box');
+const {
+  SlashCommandBuilder,
+  PermissionFlagsBits,
+  MessageFlags,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+} = require('discord.js');
+const { respond, boxify, box } = require('../../utils/box');
 
 const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER } = require('../../utils/embeds');
 const { EMOJIS } = require('../../utils/emojis');
 const ticketManager = require('../../utils/ticketManager');
+const db = require('../../utils/database');
 const logger = require('../../utils/logger');
 
 module.exports = {
@@ -18,10 +30,20 @@ module.exports = {
 
   data: new SlashCommandBuilder()
     .setName('ticket')
-    .setDescription('Open a private support ticket')
-    .addStringOption((o) => o.setName('reason').setDescription('What do you need help with?')),
+    .setDescription('Support tickets — open one or post the public panel')
+    .addSubcommand((sub) =>
+      sub
+        .setName('open')
+        .setDescription('Open a private support ticket')
+        .addStringOption((o) => o.setName('reason').setDescription('What do you need help with?'))
+    )
+    .addSubcommand((sub) =>
+      sub.setName('panel').setDescription('Post the public ticket panel in this channel')
+    ),
 
   async execute(interaction) {
+    const sub = interaction.options.getSubcommand();
+    if (sub === 'panel') return postPanel(interaction);
     const reason = interaction.options.getString('reason') || 'No reason provided';
     return openTicket(interaction.user, interaction.guild, interaction.channel, reason, (p) =>
       respond(interaction, { ...p, flags: MessageFlags.Ephemeral })
@@ -29,14 +51,79 @@ module.exports = {
   },
 
   async messageExecute(message, args) {
+    const sub = (args[0] || '').toLowerCase();
+    if (sub === 'panel') {
+      if (!message.member?.permissions?.has(PermissionFlagsBits.ManageMessages)) {
+        return respond(message, {
+          embeds: [errorEmbed('Tickets', 'Missing Permission', 'You need **Manage Messages** to post the panel.')],
+        });
+      }
+      await message.channel.send(ticketPanelPayload());
+      return respond(message, { embeds: [successEmbed('Tickets', 'Panel Posted', 'Support panel is live below.')] });
+    }
     const reason = args.join(' ') || 'No reason provided';
     return openTicket(message.author, message.guild, message.channel, reason, (p) => respond(message, p));
   },
+
+  /** Button path — `ticket:open` (support panel + verify shortcut). */
+  async openFromButton(interaction) {
+    return openTicket(interaction.user, interaction.guild, interaction.channel, 'Support (panel)', (p) =>
+      respond(interaction, { ...p, flags: MessageFlags.Ephemeral })
+    );
+  },
 };
 
+/** PUBLIC container panel — reference layout, seen by everyone. */
+function ticketPanelPayload() {
+  return box('Tickets')
+    .heading(`${EMOJIS.ticket} Nexord - Support`)
+    .rule()
+    .quote('Need a hand? Open a **private ticket** — staff will be with you shortly.')
+    .rule()
+    .row(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('ticket:open')
+          .setLabel('Open Ticket')
+          .setStyle(ButtonStyle.Success)
+          .setEmoji(EMOJIS.ticket)
+      )
+    )
+    .payload();
+}
+
+async function postPanel(interaction) {
+  if (!interaction.memberPermissions || !interaction.memberPermissions.has(PermissionFlagsBits.ManageMessages)) {
+    return respond(interaction, {
+      embeds: [errorEmbed('Tickets', 'Missing Permission', 'You need **Manage Messages** to post the panel.')],
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+  await interaction.channel.send(ticketPanelPayload());
+  logger.info(`Ticket panel posted by ${interaction.user.id} → #${interaction.channel.name}`);
+  return respond(interaction, {
+    embeds: [successEmbed('Tickets', 'Panel Posted', 'Support panel is live below — anyone can open a ticket.')],
+    flags: MessageFlags.Ephemeral,
+  });
+}
+
 async function openTicket(user, guild, sourceChannel, reason, reply) {
+  // --- Verify gate (only when a Verified role is configured) ------------
+  const cfg = db.config.load();
+  if (cfg.verifiedRole && guild.members && typeof guild.members.fetch === 'function') {
+    const member = await guild.members.fetch(user.id).catch(() => null);
+    if (member && !member.roles.cache.has(cfg.verifiedRole)) {
+      const where = cfg.verifyChannel
+        ? `Head to <#${cfg.verifyChannel}> and press **Verify** first.`
+        : 'Press **Verify** first to unlock the server.';
+      return reply({
+        embeds: [errorEmbed('Tickets', 'Verify First', `${EMOJIS.tick} ${where}`)],
+      });
+    }
+  }
+
   const username = ticketManager.sanitizeName(user.username);
-  const serial = require('../../utils/database').formatSerial(require('../../utils/database').nextSerial());
+  const serial = db.formatSerial(db.nextSerial());
   const channelName = `ticket-${serial}-${username}`.slice(0, 100);
 
   let channel;
@@ -62,12 +149,14 @@ async function openTicket(user, guild, sourceChannel, reason, reply) {
     );
 
   try {
-    await channel.send(boxify({
-      content: `<@${user.id}>`,
-      embeds: [embed],
-      components: [ticketManager.closeRow()],
-      allowedMentions: { parse: ['users'] },
-    }));
+    await channel.send(
+      boxify({
+        content: `<@${user.id}>`,
+        embeds: [embed],
+        components: [ticketManager.closeRow()],
+        allowedMentions: { parse: ['users'] },
+      })
+    );
   } catch (err) {
     logger.error('Failed to post ticket embed', err);
   }
@@ -77,8 +166,8 @@ async function openTicket(user, guild, sourceChannel, reason, reply) {
   return reply({
     embeds: [successEmbed('Tickets', 'Ticket Opened', `Your private ticket: <#${channel.id}>`)],
     components: [
-      new (require('discord.js').ActionRowBuilder)().addComponents(
-        new (require('discord.js').ButtonBuilder)().setLabel('Open Ticket').setURL(channel.url).setStyle(require('discord.js').ButtonStyle.Link)
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setLabel('Open Ticket').setURL(channel.url).setStyle(ButtonStyle.Link)
       ),
     ],
   });
