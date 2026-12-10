@@ -5,6 +5,7 @@
  */
 
 const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const { respond } = require('../../utils/box');
 const builderPanel = require('../../panels/builderPanel');
 
 module.exports = {
@@ -22,10 +23,10 @@ module.exports = {
 
   async messageExecute(message) {
     if (!message.member?.permissions?.has(PermissionFlagsBits.Administrator)) {
-      return message.reply({ content: 'You need Administrator permission to use `!embed`.' });
+      return respond(message, { content: 'You need Administrator permission to use `!embed`.' });
     }
     // Prefix fallback: point users at the slash builder (modals need an interaction).
-    return message.reply({
+    return respond(message, {
       content: 'Use the slash command **`/embed`** to open the interactive builder panel.',
     });
   },

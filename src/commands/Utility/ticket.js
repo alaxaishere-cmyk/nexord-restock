@@ -5,6 +5,7 @@
  */
 
 const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
+const { respond, boxify } = require('../../utils/box');
 
 const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER } = require('../../utils/embeds');
 const { EMOJIS } = require('../../utils/emojis');
@@ -23,13 +24,13 @@ module.exports = {
   async execute(interaction) {
     const reason = interaction.options.getString('reason') || 'No reason provided';
     return openTicket(interaction.user, interaction.guild, interaction.channel, reason, (p) =>
-      interaction.reply({ ...p, flags: MessageFlags.Ephemeral })
+      respond(interaction, { ...p, flags: MessageFlags.Ephemeral })
     );
   },
 
   async messageExecute(message, args) {
     const reason = args.join(' ') || 'No reason provided';
-    return openTicket(message.author, message.guild, message.channel, reason, (p) => message.reply(p));
+    return openTicket(message.author, message.guild, message.channel, reason, (p) => respond(message, p));
   },
 };
 
@@ -61,12 +62,12 @@ async function openTicket(user, guild, sourceChannel, reason, reply) {
     );
 
   try {
-    await channel.send({
+    await channel.send(boxify({
       content: `<@${user.id}>`,
       embeds: [embed],
       components: [ticketManager.closeRow()],
       allowedMentions: { parse: ['users'] },
-    });
+    }));
   } catch (err) {
     logger.error('Failed to post ticket embed', err);
   }

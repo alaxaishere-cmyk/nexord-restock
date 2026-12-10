@@ -18,6 +18,7 @@ const {
   TextInputBuilder,
   TextInputStyle,
   EmbedBuilder, MessageFlags } = require('discord.js');
+const { respond } = require('../../utils/box');
 
 const db = require('../../utils/database');
 const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER } = require('../../utils/embeds');
@@ -41,7 +42,7 @@ function isNumber(v) {
 
 async function ensureAdmin(message) {
   if (message.member?.permissions?.has(PermissionFlagsBits.Administrator)) return true;
-  await message.reply({
+  await respond(message, {
     embeds: [errorEmbed('Products', 'Admin Only', 'You need Administrator permission for that.')],
   });
   return false;
@@ -89,7 +90,7 @@ async function askStep2(interaction, draft) {
         `${EMOJIS.standard} Click **Continue** to open the final prompt (10-minute session).`
     );
 
-  return interaction.reply({
+  return respond(interaction, {
     embeds: [embed],
     components: [
       new ActionRowBuilder().addComponents(
@@ -111,7 +112,7 @@ async function handleButton(interaction) {
   }
   const draft = drafts.get(interaction.user.id);
   if (!draft) {
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [errorEmbed('Products', 'Session Expired', 'Run `/product add` again.')],
       flags: MessageFlags.Ephemeral,
     });
@@ -140,7 +141,7 @@ async function handleModal(interaction) {
       banner: interaction.fields.getTextInputValue('banner').trim(),
     };
     if (!draft.name || !draft.nickname || !draft.category) {
-      return interaction.reply({
+      return respond(interaction, {
         embeds: [errorEmbed('Products', 'Missing Fields', 'Name, nickname and category are required.')],
         flags: MessageFlags.Ephemeral,
       });
@@ -151,7 +152,7 @@ async function handleModal(interaction) {
   if (step === 's2') {
     const draft = drafts.get(interaction.user.id);
     if (!draft) {
-      return interaction.reply({
+      return respond(interaction, {
         embeds: [errorEmbed('Products', 'Session Expired', 'Run `/product add` again.')],
         flags: MessageFlags.Ephemeral,
       });
@@ -165,7 +166,7 @@ async function handleModal(interaction) {
     const stock = unlimited ? 0 : Number.parseInt(stockRaw, 10);
 
     if (!isNumber(priceINR) || priceINR < 0 || !isNumber(priceUSD) || priceUSD < 0 || (!unlimited && (!Number.isInteger(stock) || stock < 0))) {
-      return interaction.reply({
+      return respond(interaction, {
         embeds: [errorEmbed('Products', 'Invalid Numbers', 'Prices must be ≥ 0 and stock must be a whole number ≥ 0 (or type "unlimited").')],
         flags: MessageFlags.Ephemeral,
       });
@@ -193,7 +194,7 @@ async function handleModal(interaction) {
 
     if (stock > 0) await notifyRestock(interaction.guild, product, stock);
 
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [
         successEmbed(
           'Products',
@@ -213,19 +214,19 @@ async function handleModal(interaction) {
 async function addStock(interaction, id, qty) {
   const product = findProduct(id);
   if (!product) {
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [errorEmbed('Products', 'Not Found', `No product with ID \`${id}\`.`)],
       flags: MessageFlags.Ephemeral,
     });
   }
   if (!Number.isInteger(qty) || qty <= 0) {
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [errorEmbed('Products', 'Invalid Quantity', 'Stock amount must be a positive whole number.')],
       flags: MessageFlags.Ephemeral,
     });
   }
   if (product.unlimited) {
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [
         successEmbed('Products', 'Unlimited Product', `**${product.name}** has **unlimited** stock — nothing to add.`),
       ],
@@ -242,7 +243,7 @@ async function addStock(interaction, id, qty) {
   logger.info(`Stock added: ${product.id} +${qty} → ${updated.stock}`);
   await notifyRestock(interaction.guild, updated, qty);
 
-  return interaction.reply({
+  return respond(interaction, {
     embeds: [
       successEmbed(
         'Products',
@@ -257,7 +258,7 @@ async function addStock(interaction, id, qty) {
 async function listProducts(interaction) {
   const products = db.products.load().products;
   if (!products.length) {
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [
         baseEmbed('Products')
           .setTitle(`${EMOJIS.gems} PRODUCT CATALOGUE`)
@@ -290,13 +291,13 @@ async function listProducts(interaction) {
     embed.addFields({ name: `Page ${i + 1}`, value: chunks[i].slice(0, 1024) });
   }
 
-  return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+  return respond(interaction, { embeds: [embed], flags: MessageFlags.Ephemeral });
 }
 
 async function removeProduct(interaction, id) {
   const product = findProduct(id);
   if (!product) {
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [errorEmbed('Products', 'Not Found', `No product with ID \`${id}\`.`)],
       flags: MessageFlags.Ephemeral,
     });
@@ -305,7 +306,7 @@ async function removeProduct(interaction, id) {
     doc.products = doc.products.filter((p) => p.id !== product.id);
   });
   logger.info(`Product removed: ${product.id} ${product.name}`);
-  return interaction.reply({
+  return respond(interaction, {
     embeds: [successEmbed('Products', 'Product Removed', `**${product.name}** (\`${product.id}\`) has been removed.`)],
     flags: MessageFlags.Ephemeral,
   });
@@ -354,24 +355,24 @@ module.exports = {
     const sub = (args[0] || 'list').toLowerCase();
 
     if (sub === 'add') {
-      return message.reply({
+      return respond(message, {
         embeds: [baseEmbed('Products').setDescription('Use the slash command **`/product add`** — it opens guided prompts.')],
       });
     }
-    if (sub === 'list') return listProducts({ ...wrap(message), reply: (p) => message.reply(p) });
+    if (sub === 'list') return listProducts({ ...wrap(message), reply: (p) => respond(message, p) });
     if (sub === 'stock') {
       if (!(await ensureAdmin(message))) return;
       const [, id, qtyRaw] = args;
-      if (!id || !qtyRaw) return message.reply({ embeds: [errorEmbed('Products', 'Usage', '`!product stock <id> <qty>`')] });
+      if (!id || !qtyRaw) return respond(message, { embeds: [errorEmbed('Products', 'Usage', '`!product stock <id> <qty>`')] });
       return addStock(wrap(message), id, Number.parseInt(qtyRaw, 10));
     }
     if (sub === 'remove') {
       if (!(await ensureAdmin(message))) return;
       const [, id] = args;
-      if (!id) return message.reply({ embeds: [errorEmbed('Products', 'Usage', '`!product remove <id>`')] });
+      if (!id) return respond(message, { embeds: [errorEmbed('Products', 'Usage', '`!product remove <id>`')] });
       return removeProduct(wrap(message), id);
     }
-    return message.reply({ embeds: [errorEmbed('Products', 'Unknown', 'Usage: `!product <add|stock|list|remove>`')] });
+    return respond(message, { embeds: [errorEmbed('Products', 'Unknown', 'Usage: `!product <add|stock|list|remove>`')] });
   },
 };
 
@@ -390,7 +391,7 @@ function wrap(message) {
     // Strip interaction-only options — plain messages can't be ephemeral.
     reply: (payload) => {
       const { flags, ephemeral, ...rest } = payload || {};
-      return message.reply(rest);
+      return respond(message, rest);
     },
   };
 }

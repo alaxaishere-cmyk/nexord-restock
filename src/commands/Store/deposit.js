@@ -5,6 +5,7 @@
  */
 
 const { SlashCommandBuilder } = require('discord.js');
+const { respond } = require('../../utils/box');
 const depositPanel = require('../../panels/depositPanel');
 
 module.exports = {
@@ -20,7 +21,7 @@ module.exports = {
   },
 
   async messageExecute(message) {
-    return message.reply({
+    return respond(message, {
       content: 'Use **`/deposit`** (or the **Deposit Balance** button in the store) to top up.',
     });
   },

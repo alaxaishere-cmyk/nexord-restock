@@ -6,6 +6,7 @@
  */
 
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
+const { respond, boxify } = require('../utils/box');
 
 const db = require('../utils/database');
 const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER, attachImage } = require('../utils/embeds');
@@ -52,8 +53,8 @@ async function send(interaction) {
   );
 
   const payload = { embeds: [embed], components: [row], files, flags: MessageFlags.Ephemeral };
-  if (interaction.deferred || interaction.replied) return interaction.editReply(payload);
-  return interaction.reply(payload);
+  if (interaction.deferred || interaction.replied) return respond(interaction, payload);
+  return respond(interaction, payload);
 }
 
 async function openDepositTicket(interaction, method) {
@@ -74,7 +75,7 @@ async function openDepositTicket(interaction, method) {
     });
   } catch (err) {
     logger.error('Deposit ticket creation failed', err);
-    return interaction.editReply({
+    return respond(interaction, {
       embeds: [errorEmbed('Deposit', 'Failed', 'Could not create a deposit ticket. Please contact staff.')],
     });
   }
@@ -111,20 +112,20 @@ async function openDepositTicket(interaction, method) {
   if (img) files.push(img);
 
   try {
-    await channel.send({
+    await channel.send(boxify({
       content: `<@${interaction.user.id}>`,
       embeds: [embed],
       components: [ticketManager.closeRow(), ticketManager.creditRow()],
       files,
       allowedMentions: { parse: ['users'] },
-    });
+    }));
   } catch (err) {
     logger.error('Failed to post deposit embed', err);
   }
 
   logger.info(`Deposit ticket ${serial} (${method}) → #${channel.name}`);
 
-  return interaction.editReply({
+  return respond(interaction, {
     embeds: [
       successEmbed(
         'Deposit',

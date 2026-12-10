@@ -23,6 +23,7 @@ const {
   ButtonBuilder,
   ButtonStyle,
 } = require('discord.js');
+const { respond, box } = require('../../utils/box');
 
 const db = require('../../utils/database');
 const {
@@ -50,29 +51,23 @@ const MEMBER_PERMS = {
 /* ------------------------------------------------------------ the panel */
 
 function verifyPayload() {
-  const embed = baseEmbed('Verify')
-    .setColor(colors.gold)
-    .setTitle(`${EMOJIS.tick} NEXORD — VERIFY`)
-    .setDescription(DIVIDER)
-    .addFields({
-      name: '​',
-      value: `${DIVIDER}\n${quote(`Press **Verify** to unlock **all channels**!`)}\n${DIVIDER}`,
-      inline: false,
-    });
-
-  const files = [];
-  const banner = attachImage(embed, VERIFY_BANNER_IMAGE);
-  if (banner) files.push(banner);
-
-  const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId('verify:claim')
-      .setLabel('Verify')
-      .setStyle(ButtonStyle.Success)
-      .setEmoji(EMOJIS.tick)
-  );
-
-  return { embeds: [embed], components: [row], files };
+  return box('Verify')
+    .heading(`${EMOJIS.tick} Nexord - Verify`)
+    .rule()
+    .image(VERIFY_BANNER_IMAGE)
+    .rule()
+    .quote('Press **Verify** to unlock **all channels**!')
+    .rule()
+    .row(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('verify:claim')
+          .setLabel('Verify')
+          .setStyle(ButtonStyle.Success)
+          .setEmoji(EMOJIS.tick)
+      )
+    )
+    .payload();
 }
 
 /* ------------------------------------------------------------ role setup */
@@ -135,8 +130,26 @@ async function runSetup(interaction) {
   try {
     role = await ensureRole(interaction.guild, explicitRole);
   } catch (err) {
-    return interaction.editReply({
+    return respond(interaction, {
       embeds: [errorEmbed('Verify', 'Role Problem', err.message)],
+    });
+  }
+
+  const me = interaction.guild.members.me;
+  if (me && !me.permissions.has(PermissionFlagsBits.ManageRoles)) {
+    return respond(interaction, {
+      embeds: [errorEmbed('Verify', 'Missing Permission', 'I need the **Manage Roles** permission to create/grant the Verified role.')],
+    });
+  }
+  if (me && role.position >= me.roles.highest.position) {
+    return respond(interaction, {
+      embeds: [
+        errorEmbed(
+          'Verify',
+          'Role Hierarchy',
+          `The role <@&${role.id}> sits **at or above** my highest role — move it below mine (Server Settings → Roles) and re-run \`/verify setup\`.`
+        ),
+      ],
     });
   }
 
@@ -152,7 +165,7 @@ async function runSetup(interaction) {
   try {
     await target.send(verifyPayload());
   } catch (err) {
-    return interaction.editReply({
+    return respond(interaction, {
       embeds: [
         errorEmbed(
           'Verify',
@@ -165,7 +178,7 @@ async function runSetup(interaction) {
 
   logger.info(`Verify setup: role=${role.id}, ${locked} channels locked, panel → #${target.name}`);
 
-  return interaction.editReply({
+  return respond(interaction, {
     embeds: [
       successEmbed(
         'Verify',
@@ -183,7 +196,7 @@ async function runSetup(interaction) {
 
 async function runPanel(interaction) {
   await interaction.channel.send(verifyPayload());
-  return interaction.reply({
+  return respond(interaction, {
     embeds: [successEmbed('Verify', 'Panel Posted', `Verify panel is live in <#${interaction.channel.id}>.`)],
     flags: require('discord.js').MessageFlags.Ephemeral,
   });
@@ -193,7 +206,7 @@ function runStatus(interaction) {
   const cfg = db.config.load();
   const role = cfg.verifiedRole ? `<@&${cfg.verifiedRole}>` : '_not set_';
   const channel = cfg.verifyChannel ? `<#${cfg.verifyChannel}>` : '_not set_';
-  return interaction.reply({
+  return respond(interaction, {
     embeds: [
       baseEmbed('Verify')
         .setTitle(`${EMOJIS.tick} VERIFY STATUS`)
@@ -216,7 +229,7 @@ async function handleButton(interaction) {
   const payload = { flags: require('discord.js').MessageFlags.Ephemeral };
 
   if (!cfg.verifiedRole) {
-    return interaction.reply({
+    return respond(interaction, {
       ...payload,
       embeds: [errorEmbed('Verify', 'Not Configured', 'An admin must run `/verify setup` first.')],
     });
@@ -224,14 +237,14 @@ async function handleButton(interaction) {
 
   const role = interaction.guild.roles.cache.get(cfg.verifiedRole);
   if (!role) {
-    return interaction.reply({
+    return respond(interaction, {
       ...payload,
       embeds: [errorEmbed('Verify', 'Role Missing', 'The Verified role was deleted — run `/verify setup` again.')],
     });
   }
 
   if (interaction.member.roles.cache.has(role.id)) {
-    return interaction.reply({
+    return respond(interaction, {
       ...payload,
       embeds: [
         successEmbed(
@@ -247,7 +260,7 @@ async function handleButton(interaction) {
     await interaction.member.roles.add(role, 'Nexord verification');
   } catch (err) {
     logger.error('Verify role add failed', err);
-    return interaction.reply({
+    return respond(interaction, {
       ...payload,
       embeds: [
         errorEmbed(
@@ -260,7 +273,7 @@ async function handleButton(interaction) {
   }
 
   logger.info(`Verified ${interaction.user.id} (${interaction.user.tag})`);
-  return interaction.reply({
+  return respond(interaction, {
     ...payload,
     embeds: [
       successEmbed(
@@ -306,14 +319,14 @@ module.exports = {
 
   async messageExecute(message, args) {
     if (!message.member?.permissions?.has(PermissionFlagsBits.Administrator)) {
-      return message.reply({ embeds: [errorEmbed('Verify', 'Admin Only', 'You need Administrator permission.')] });
+      return respond(message, { embeds: [errorEmbed('Verify', 'Admin Only', 'You need Administrator permission.')] });
     }
     const sub = (args[0] || 'status').toLowerCase();
     if (sub === 'panel') {
       await message.channel.send(verifyPayload());
-      return message.reply({ embeds: [successEmbed('Verify', 'Panel Posted', 'Verify panel is live here.')] });
+      return respond(message, { embeds: [successEmbed('Verify', 'Panel Posted', 'Verify panel is live here.')] });
     }
-    return message.reply({
+    return respond(message, {
       embeds: [
         baseEmbed('Verify')
           .setTitle(`${EMOJIS.tick} VERIFY STATUS`)

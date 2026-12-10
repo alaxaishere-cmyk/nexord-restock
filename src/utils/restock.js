@@ -19,6 +19,7 @@ const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { baseEmbed, attachImage } = require('./embeds');
 const { CATEGORY_BANNERS, DEFAULT_CATEGORY } = require('./constants');
 const { storeUrl } = require('./links');
+const { boxify } = require('./box');
 const db = require('./database');
 const logger = require('./logger');
 
@@ -136,7 +137,7 @@ async function notifyRestock(guild, product, amountAdded) {
     };
     if (files.length) payload.files = files;
 
-    await channel.send(payload);
+    await channel.send(boxify(payload));
     logger.info(`Restock alert sent for ${product.name} (+${amountAdded}).`);
   } catch (err) {
     logger.error('Failed to send restock alert', err);

@@ -1,4 +1,5 @@
 const { MessageFlags } = require('discord.js');
+const { respond, boxify } = require('../utils/box');
 'use strict';
 
 /**
@@ -18,7 +19,7 @@ module.exports = {
       if (interaction.isChatInputCommand()) {
         const command = interaction.client.commands.get(interaction.commandName);
         if (!command) {
-          return interaction.reply({
+          return respond(interaction, {
             embeds: [errorEmbed('System', 'Unknown Command', 'This command is not registered.')],
             flags: MessageFlags.Ephemeral,
           });
@@ -44,7 +45,7 @@ module.exports = {
           case 'verify':
             return await require('../commands/Admin/verify').handleButton(interaction);
           default:
-            return interaction.reply({
+            return respond(interaction, {
               embeds: [errorEmbed('System', 'Unknown Button', 'This button is not handled.')],
               flags: MessageFlags.Ephemeral,
             });
@@ -56,7 +57,7 @@ module.exports = {
         const ns = interaction.customId.split(':')[0];
         if (ns === 'store') return await require('../panels/storePanel').handleSelect(interaction);
         if (ns === 'help') return await require('../commands/Utility/help').handleSelect(interaction);
-        return interaction.reply({
+        return respond(interaction, {
           embeds: [errorEmbed('System', 'Unknown Menu', 'This menu is not handled.')],
           flags: MessageFlags.Ephemeral,
         });
@@ -75,7 +76,7 @@ module.exports = {
           case 'deposit':
             return await require('../utils/ticketManager').handleModal(interaction);
           default:
-            return interaction.reply({
+            return respond(interaction, {
               embeds: [errorEmbed('System', 'Unknown Modal', 'This modal is not handled.')],
               flags: MessageFlags.Ephemeral,
             });
@@ -88,8 +89,8 @@ module.exports = {
         flags: MessageFlags.Ephemeral,
       };
       try {
-        if (interaction.deferred || interaction.replied) await interaction.followUp(payload);
-        else await interaction.reply(payload);
+        if (interaction.deferred || interaction.replied) await interaction.followUp(boxify(payload));
+        else await respond(interaction, payload);
       } catch {
         /* interaction already dead — nothing we can do */
       }

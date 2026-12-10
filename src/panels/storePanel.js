@@ -25,6 +25,7 @@ const {
   TextInputStyle,
   MessageFlags,
 } = require('discord.js');
+const { respond, boxify, box } = require('../utils/box');
 
 const db = require('../utils/database');
 const {
@@ -51,6 +52,7 @@ const { storeUrl } = require('../utils/links');
 const ticketManager = require('../utils/ticketManager');
 const logger = require('../utils/logger');
 
+const PRODUCTS_BANNER = 'products-banner.png';
 const PAGE_SIZE = 12; // products per page (select: Home + ≤12)
 const IDLE_MS = 60 * 60 * 1000; // 1h untouched → back to Home
 const THIN_DIVIDER = '─'.repeat(40);
@@ -226,40 +228,34 @@ function navButtons(state) {
   );
 }
 
-function withMedia(embed) {
-  const files = [];
-  const thumb = attachThumbnail(embed, LOGO_IMAGE);
-  if (thumb) files.push(thumb);
-  const banner = attachImage(embed, STORE_BANNER_IMAGE);
-  if (banner) files.push(banner);
-  return files;
+/** Shared chrome: tagline + guide + payments & live FX (box sections). */
+async function chromeText(guideLine) {
+  const fx = await getUsdInr();
+  return (
+    `**Live Synced Catalogue • Instant Auto-Delivery**\n` +
+    `${guideLine}\n` +
+    `Payments via UPI (INR), Litecoin & Crypto · Live FX: \`1 USD = ₹${fx.toFixed(2)}\``
+  );
 }
 
-/* ------------------------------------------------------- directory view */
-
-/** HOME — exact reference layout: overview stats + categories + 2 rows. */
+/** HOME — reference container: heading, banner, chrome, stats, categories. */
 async function buildHome(state, guild) {
   const products = allProducts();
   const cats = getCategories(products);
   const s = catalogueStats(products);
 
-  const embed = baseEmbed('Store')
-    .setTitle('👑 Nexord | Store Directory')
-    .setDescription(await directoryDescription(HOME_GUIDE))
-    .addFields(
-      {
-        name: '📊 Live Catalogue Overview',
-        value: `📦 Total Products: \`${s.total}\`　　✅ Ready: \`${s.ready}\`　　⚡ Unlimited: \`${s.unlimited}\`　　🕐 OOS: \`${s.oos}\``,
-      },
-      {
-        name: '🗂️ Categories',
-        value: cats.length
-          ? categoryLines(products, cats)
-          : '_No products yet — add some with `/product`._',
-      }
-    );
-
-  const files = withMedia(embed);
+  const b = box('Store')
+    .heading('👑 Nexord | Store Directory')
+    .rule()
+    .image(PRODUCTS_BANNER)
+    .rule()
+    .text(await chromeText(HOME_GUIDE))
+    .rule()
+    .line(
+      '📊 Live Catalogue Overview',
+      `📦 Total Products: \`${s.total}\`　　✅ Ready: \`${s.ready}\`　　⚡ Unlimited: \`${s.unlimited}\`　　🕐 OOS: \`${s.oos}\``
+    )
+    .line('🗂️ Categories', cats.length ? categoryLines(products, cats) : '_No products yet — add some with `/product`._');
 
   const options = [homeOption()];
   for (const c of cats.slice(0, 22)) {
@@ -271,12 +267,7 @@ async function buildHome(state, guild) {
       description: `${count} items`.slice(0, 100),
     });
   }
-  options.push({
-    label: 'Deposit Balance',
-    value: 'deposit',
-    emoji: { name: '💰' },
-    description: 'Top up your wallet',
-  });
+  options.push({ label: 'Deposit Balance', value: 'deposit', emoji: { name: '💰' }, description: 'Top up your wallet' });
 
   const select = new StringSelectMenuBuilder()
     .setCustomId('store:pick')
@@ -285,14 +276,13 @@ async function buildHome(state, guild) {
     .setMaxValues(1)
     .addOptions(options);
 
-  return {
-    embeds: [embed],
-    components: [new ActionRowBuilder().addComponents(select), viewButtons(guild)],
-    files,
-  };
+  return b
+    .row(new ActionRowBuilder().addComponents(select))
+    .row(viewButtons(guild))
+    .payload();
 }
 
-/** CAT / LIST views — product browse + select-to-buy + nav row. */
+/** CAT / LIST views — product browse + select-to-buy + nav row (container). */
 async function buildList(state, guild) {
   const products = allProducts();
   let list;
@@ -323,19 +313,16 @@ async function buildList(state, guild) {
   state.pageCount = pageCount;
   const slice = list.slice(state.page * PAGE_SIZE, (state.page + 1) * PAGE_SIZE);
 
-  const embed = baseEmbed('Store')
-    .setTitle('👑 Nexord | Store Directory')
-    .setDescription(
-      await directoryDescription(
-        `→ Viewing ${viewLabel} • \`${list.length}\` items • Page **${state.page + 1}/${pageCount}** *(returns to Home after 1h idle)*`
-      )
-    )
-    .addFields({
-      name: fieldName,
-      value: slice.length ? productLines(slice) : '_Nothing here yet — add products with `/product`._',
-    });
+  const guide = `→ Viewing ${viewLabel} • \`${list.length}\` items • Page **${state.page + 1}/${pageCount}** *(returns to Home after 1h idle)*`;
 
-  const files = withMedia(embed);
+  const b = box('Store')
+    .heading('👑 Nexord | Store Directory')
+    .rule()
+    .image(PRODUCTS_BANNER)
+    .rule()
+    .text(await chromeText(guide))
+    .rule()
+    .line(fieldName, slice.length ? productLines(slice) : '_Nothing here yet — add products with `/product`._');
 
   const options = [homeOption()];
   for (const p of slice) {
@@ -357,15 +344,76 @@ async function buildList(state, guild) {
     .setMaxValues(1)
     .addOptions(options);
 
-  return {
-    embeds: [embed],
-    components: [
-      new ActionRowBuilder().addComponents(select),
-      viewButtons(guild),
-      navButtons(state),
+  return b
+    .row(new ActionRowBuilder().addComponents(select))
+    .row(viewButtons(guild))
+    .row(navButtons(state))
+    .payload();
+}
+
+/** PUBLIC panel for /catalog setup — reference layout, seen by everyone. */
+function buildPublicPanel() {
+  const products = allProducts();
+  const cats = getCategories(products);
+
+  const options = [];
+  if (cats.length) {
+    for (const c of cats.slice(0, 24)) {
+      const count = products.filter((p) => (p.category || '') === c).length;
+      options.push({
+        label: c.slice(0, 100),
+        value: `cat:${c}`.slice(0, 100),
+        emoji: { name: categoryEmoji(c) },
+        description: `${count} items`.slice(0, 100),
+      });
+    }
+  } else {
+    for (const p of products.slice(0, 24)) {
+      options.push({
+        label: String(p.name).slice(0, 100),
+        value: String(p.id).slice(0, 100),
+        emoji: { name: categoryEmoji(p.category) },
+        description: `₹${fmt(p.priceINR)}`.slice(0, 100),
+      });
+    }
+  }
+  if (!options.length) {
+    options.push({ label: 'No products yet', value: '__none__', description: 'Add products with /product' });
+  }
+
+  const select = new StringSelectMenuBuilder()
+    .setCustomId('store:pick')
+    .setPlaceholder('Select a product')
+    .setMinValues(1)
+    .setMaxValues(1)
+    .addOptions(options);
+
+  return box('Catalog')
+    .heading('👑 Nexord - Products')
+    .rule()
+    .image(PRODUCTS_BANNER)
+    .rule()
+    .quote('Click on **Select a product** to view **product, info and prices!**')
+    .rule()
+    .row(new ActionRowBuilder().addComponents(select))
+    .payload();
+}
+
+/** /catalog setup — posts the public panel to the current channel. */
+async function postPublic(interaction) {
+  const payload = buildPublicPanel();
+  await interaction.channel.send(payload);
+  logger.info(`Public catalog panel posted by ${interaction.user.id} → #${interaction.channel.name}`);
+  return respond(interaction, {
+    embeds: [
+      successEmbed(
+        'Catalog',
+        'Public Panel Posted',
+        `Everyone can see the **Store Directory** below — clicks open **private** views.`
+      ),
     ],
-    files,
-  };
+    flags: MessageFlags.Ephemeral,
+  });
 }
 
 async function sendDirectory(interaction, patch = {}) {
@@ -377,8 +425,8 @@ async function sendDirectory(interaction, patch = {}) {
       : await buildList(state, interaction.guild);
   payload.flags = MessageFlags.Ephemeral;
 
-  if (interaction.deferred || interaction.replied) return interaction.editReply(payload);
-  return interaction.reply(payload);
+  if (interaction.deferred || interaction.replied) return respond(interaction, payload);
+  return respond(interaction, payload);
 }
 
 /* ------------------------------------------------------ quantity modal */
@@ -386,13 +434,13 @@ async function sendDirectory(interaction, patch = {}) {
 async function askQuantity(interaction, productId) {
   const product = allProducts().find((p) => p.id === productId);
   if (!product) {
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [errorEmbed('Store', 'Product Not Found', 'That product no longer exists.')],
       flags: MessageFlags.Ephemeral,
     });
   }
   if (!product.unlimited && product.stock <= 0) {
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [errorEmbed('Store', 'Out of Stock', `**${product.name}** is currently out of stock.`)],
       flags: MessageFlags.Ephemeral,
     });
@@ -465,12 +513,12 @@ async function completePurchase(interaction, method, productId, qty) {
 
   const product = allProducts().find((p) => p.id === productId);
   if (!product) {
-    return interaction.editReply({
+    return respond(interaction, {
       embeds: [errorEmbed('Store', 'Product Not Found', 'That product no longer exists.')],
     });
   }
   if (!(qty >= 1) || !Number.isInteger(qty)) {
-    return interaction.editReply({
+    return respond(interaction, {
       embeds: [errorEmbed('Store', 'Invalid Quantity', 'Quantity must be a whole number ≥ 1.')],
     });
   }
@@ -496,7 +544,7 @@ async function completePurchase(interaction, method, productId, qty) {
   }
 
   if (!ok) {
-    return interaction.editReply({
+    return respond(interaction, {
       embeds: [
         errorEmbed(
           'Store',
@@ -527,7 +575,7 @@ async function completePurchase(interaction, method, productId, qty) {
       const p = doc.products.find((x) => x.id === productId);
       if (p && !p.unlimited) p.stock += qty;
     });
-    return interaction.editReply({
+    return respond(interaction, {
       embeds: [errorEmbed('Store', 'Order Failed', 'Could not create your ticket. Stock was refunded. Please try again.')],
     });
   }
@@ -581,20 +629,20 @@ async function completePurchase(interaction, method, productId, qty) {
   if (img) files.push(img);
 
   try {
-    await channel.send({
+    await channel.send(boxify({
       content: `<@${interaction.user.id}>`,
       embeds: [orderEmbed],
       components: [ticketManager.closeRow()],
       files,
       allowedMentions: { parse: ['users'] },
-    });
+    }));
   } catch (err) {
     logger.error('Failed to post order embed', err);
   }
 
   logger.info(`Order ${serial}: ${qty}x ${product.name} via ${method} → #${channel.name}`);
 
-  return interaction.editReply({
+  return respond(interaction, {
     embeds: [
       successEmbed(
         'Store',
@@ -658,7 +706,7 @@ async function handleButton(interaction) {
       const product = allProducts().find((p) => p.id === productId);
       const label = product ? product.name : productId;
       const state = toggleNotify(productId, interaction.user.id);
-      return interaction.reply({
+      return respond(interaction, {
         embeds: [
           state === 'on'
             ? successEmbed('Restock', 'Notifications Enabled', `🔔 You'll get pinged when **${label}** restocks.`)
@@ -683,7 +731,7 @@ async function handleButton(interaction) {
 async function handleSelect(interaction) {
   const value = interaction.values && interaction.values[0];
   if (!value || value === '__none__') {
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [errorEmbed('Store', 'Nothing Selected', 'Pick a product from the list.')],
       flags: MessageFlags.Ephemeral,
     });
@@ -707,25 +755,25 @@ async function handleModal(interaction) {
   const product = allProducts().find((p) => p.id === productId);
 
   if (!product) {
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [errorEmbed('Store', 'Product Not Found', 'That product no longer exists.')],
       flags: MessageFlags.Ephemeral,
     });
   }
   if (!Number.isInteger(qty) || qty < 1) {
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [errorEmbed('Store', 'Invalid Quantity', 'Enter a whole number greater than 0.')],
       flags: MessageFlags.Ephemeral,
     });
   }
   if (!product.unlimited && qty > product.stock) {
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [errorEmbed('Store', 'Not Enough Stock', `Only **${product.stock}** available.`)],
       flags: MessageFlags.Ephemeral,
     });
   }
 
-  return interaction.reply(paymentPayload(product, qty));
+  return respond(interaction, paymentPayload(product, qty));
 }
 
 /** Entry point used by /catalog — fresh directory view. */
@@ -733,4 +781,4 @@ async function open(interaction) {
   return sendDirectory(interaction, { view: 'home', category: null, page: 0 });
 }
 
-module.exports = { open, handleButton, handleSelect, handleModal, sendDirectory };
+module.exports = { open, handleButton, handleSelect, handleModal, sendDirectory, postPublic };

@@ -12,8 +12,9 @@ const {
   ActionRowBuilder,
   StringSelectMenuBuilder,
   PermissionFlagsBits, MessageFlags } = require('discord.js');
+const { respond } = require('../../utils/box');
 
-const { baseEmbed, colors, DIVIDER, attachThumbnail } = require('../../utils/embeds');
+const { baseEmbed, colors, DIVIDER, attachImage } = require('../../utils/embeds');
 const { EMOJIS, emojiObj } = require('../../utils/emojis');
 const { STORE_BANNER_IMAGE } = require('../../utils/constants');
 
@@ -97,8 +98,8 @@ function overviewPayload(client) {
     );
 
   const files = [];
-  const thumb = attachThumbnail(embed, STORE_BANNER_IMAGE);
-  if (thumb) files.push(thumb);
+  const img = attachImage(embed, STORE_BANNER_IMAGE);
+  if (img) files.push(img);
 
   for (const [cat, cmds] of categories) {
     embed.addFields({
@@ -134,8 +135,8 @@ function categoryPayload(client, category) {
     );
 
   const files = [];
-  const thumb = attachThumbnail(embed, STORE_BANNER_IMAGE);
-  if (thumb) files.push(thumb);
+  const img = attachImage(embed, STORE_BANNER_IMAGE);
+  if (img) files.push(img);
 
   return { embeds: [embed], components: [menuRow()], files, flags: MessageFlags.Ephemeral };
 }
@@ -157,18 +158,18 @@ module.exports = {
     .setDescription('Open the premium command centre'),
 
   async execute(interaction) {
-    return interaction.reply(overviewPayload(interaction.client));
+    return respond(interaction, overviewPayload(interaction.client));
   },
 
   /** Select-menu router for `help:page`. */
   async handleSelect(interaction) {
     const page = interaction.values?.[0] || 'overview';
-    return interaction.editReply(payloadFor(interaction.client, page));
+    return respond(interaction, payloadFor(interaction.client, page));
   },
 
   async messageExecute(message) {
     const payload = overviewPayload(message.client);
     delete payload.flags; // messages can't be ephemeral
-    return message.reply(payload);
+    return respond(message, payload);
   },
 };
