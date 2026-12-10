@@ -121,7 +121,7 @@ async function lockChannels(guild, verifyChannel, role) {
 /* ------------------------------------------------------- slash commands */
 
 async function runSetup(interaction) {
-  await interaction.deferReply({ flags: require('discord.js').MessageFlags.Ephemeral });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
 
   const target = interaction.options.getChannel('channel');
   const explicitRole = interaction.options.getRole('role');

@@ -58,7 +58,7 @@ async function send(interaction) {
 }
 
 async function openDepositTicket(interaction, method) {
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
 
   const cfg = db.config.load();
   const serial = db.formatSerial(db.nextSerial());
