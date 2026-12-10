@@ -1,0 +1,232 @@
+'use strict';
+
+/**
+ * Container ("box") replies — the unified dark reference box that holds a
+ * heading, separators, media and component rows in ONE bordered container.
+ *
+ * Auto path (all command replies):
+ *   respond(interaction, { embeds: [...], components: [...], flags })
+ *     → boxified container payload (state-aware reply/editReply, flags stripped
+ *       on edits and on plain-message targets)
+ *
+ * Hand-crafted path (showpiece panels):
+ *   box('Store').heading('👑 ...').rule().text(...).image('banner.png')
+ *      .row(selectRow).payload()
+ */
+
+const {
+  ContainerBuilder,
+  TextDisplayBuilder,
+  SeparatorBuilder,
+  MediaGalleryBuilder,
+} = require('@discordjs/builders');
+const { colors, DIVIDER, assetExists, assetFile } = require('./embeds');
+
+/* ------------------------------------------------------------ internals */
+
+function stripDividers(text) {
+  return String(text || '')
+    .split('\n')
+    .filter((line) => line.trim() !== DIVIDER)
+    .join('\n')
+    .replace(/^\n+|\n+$/g, '');
+}
+
+function td(content) {
+  return new TextDisplayBuilder().setContent(String(content));
+}
+
+/** Divider separator (builders default: divider=true, spacing=small). */
+function ruleSep() {
+  return new SeparatorBuilder();
+}
+
+/** Media gallery item referencing a message attachment. */
+function mediaGallery(fileName) {
+  const file = String(fileName).replace(/^attachment:\/\//, '');
+  return new MediaGalleryBuilder({
+    items: [{ media: { url: `attachment://${file}` } }],
+  });
+}
+
+/* ------------------------------------------------- hand-crafted boxes */
+
+class Box {
+  constructor(system = 'System') {
+    this.container = new ContainerBuilder().setAccentColor(colors.gold);
+    this.files = [];
+    this.system = system;
+  }
+
+  /** `## Heading` text display. */
+  heading(title) {
+    this.container.addTextDisplayComponents(td(`## ${title}`));
+    return this;
+  }
+
+  /** Raw markdown block. */
+  text(content) {
+    this.container.addTextDisplayComponents(td(content));
+    return this;
+  }
+
+  /** `> quoted` line. */
+  quote(content) {
+    return this.text(`> ${content}`);
+  }
+
+  /** Bold name + value block (field style). */
+  line(name, value) {
+    return this.text(`**${name}**\n${value}`);
+  }
+
+  /** Thin divider line. */
+  rule() {
+    this.container.addSeparatorComponents(ruleSep());
+    return this;
+  }
+
+  /** Spacer without a line. */
+  softRule() {
+    this.container.addSeparatorComponents(new SeparatorBuilder().setDivider(false));
+    return this;
+  }
+
+  /** Attach a local asset as an in-box banner (adds to payload files). */
+  image(name) {
+    if (name && assetExists(name)) {
+      this.container.addMediaGalleryComponents(mediaGallery(name));
+      this.files.push(assetFile(name));
+    }
+    return this;
+  }
+
+  /** Action row (buttons/selects) inside the box. */
+  row(actionRow) {
+    this.container.addActionRowComponents(actionRow);
+    return this;
+  }
+
+  rows(...actionRows) {
+    for (const r of actionRows.flat()) this.container.addActionRowComponents(r);
+    return this;
+  }
+
+  /**
+   * Final payload: { components: [container], files?, ...extra }.
+   * Extra keys (flags, content) pass through untouched.
+   */
+  payload(extra = {}) {
+    const out = { components: [this.container], ...extra };
+    if (this.files.length) out.files = [...(extra.files || []), ...this.files];
+    else if (extra.files) out.files = extra.files;
+    return out;
+  }
+}
+
+function box(system) {
+  return new Box(system);
+}
+
+/* --------------------------------------------------- auto conversion */
+
+/**
+ * Convert an embed-style payload into a container payload.
+ * Content-only payloads (no embeds, no rows) pass through unchanged.
+ *
+ * @param {{embeds?: any[], components?: any[], files?: any[]}} payload
+ */
+function boxify(payload = {}) {
+  const { embeds, components, files, ...rest } = payload;
+  const embedList = Array.isArray(embeds) ? embeds : [];
+  const rows = Array.isArray(components) ? components : [];
+  if (!embedList.length && !rows.length) return payload;
+
+  // Already a container payload (Box.payload()) — pass through, never re-wrap.
+  if (!embedList.length && rows.length === 1) {
+    const first = rows[0] && typeof rows[0].toJSON === 'function' ? rows[0].toJSON() : rows[0];
+    if (first && first.type === 17) {
+      const out = { components: rows, ...rest };
+      if (Array.isArray(files) && files.length) out.files = files;
+      return out;
+    }
+  }
+
+  const container = new ContainerBuilder().setAccentColor(colors.gold);
+  const dropped = new Set(); // thumbnails are not rendered in boxes
+
+  for (const raw of embedList) {
+    const embed = raw && typeof raw.toJSON === 'function' ? raw.toJSON() : raw;
+    if (!embed) continue;
+    if (embed.color) container.setAccentColor(embed.color);
+
+    if (embed.title) {
+      container.addTextDisplayComponents(td(`## ${embed.title}`));
+      container.addSeparatorComponents(ruleSep());
+    }
+
+    const desc = stripDividers(embed.description);
+    if (desc) container.addTextDisplayComponents(td(desc));
+
+    const fields = Array.isArray(embed.fields) ? embed.fields : [];
+    if (fields.length) {
+      if (embed.title || desc) container.addSeparatorComponents(ruleSep());
+      let i = 0;
+      while (i < fields.length) {
+        if (fields[i].inline) {
+          const group = [];
+          while (i < fields.length && fields[i].inline) {
+            group.push(fields[i]);
+            i += 1;
+          }
+          container.addTextDisplayComponents(
+            td(group.map((f) => `**${f.name}:** ${f.value}`).join(' '))
+          );
+        } else {
+          const f = fields[i];
+          i += 1;
+          container.addTextDisplayComponents(td(`**${f.name}**\n${f.value}`));
+        }
+      }
+    }
+
+    if (embed.image && embed.image.url) {
+      container.addSeparatorComponents(ruleSep());
+      container.addMediaGalleryComponents(mediaGallery(embed.image.url));
+    }
+    if (embed.thumbnail && embed.thumbnail.url) {
+      dropped.add(String(embed.thumbnail.url).replace(/^attachment:\/\//, ''));
+    }
+  }
+
+  for (const row of rows) container.addActionRowComponents(row);
+
+  const out = { components: [container], ...rest };
+  if (Array.isArray(files) && files.length) {
+    const kept = files.filter((f) => !(f && f.name && dropped.has(f.name)));
+    if (kept.length) out.files = kept;
+  }
+  return out;
+}
+
+/**
+ * State-aware boxed reply: picks reply/editReply, strips interaction-only
+ * flags when editing or when the target is a plain message wrapper.
+ */
+function respond(target, payload = {}) {
+  if (!payload || typeof payload !== 'object') return target.reply(payload);
+  const boxed = boxify(payload);
+  const isInteraction = Boolean(target && target.user && 'deferred' in target);
+
+  if (!isInteraction) {
+    const { flags, ephemeral, ...rest } = boxed;
+    return target.reply(rest);
+  }
+  if (target.deferred || target.replied) {
+    const { flags, ephemeral, ...rest } = boxed;
+    return target.editReply(rest);
+  }
+  return target.reply(boxed);
+}
+
+module.exports = { Box, box, boxify, respond, stripDividers };

@@ -7,6 +7,7 @@
 
 const logger = require('../utils/logger');
 const { errorEmbed } = require('../utils/embeds');
+const { respond } = require('../utils/box');
 
 module.exports = {
   name: 'messageCreate',
@@ -29,7 +30,7 @@ module.exports = {
 
       if (!command) return;
       if (typeof command.messageExecute !== 'function') {
-        return message.reply({
+        return respond(message, {
           embeds: [errorEmbed('System', 'Slash Only', `**/${command.data.name}** only works as a slash command.`)],
         });
       }
@@ -38,7 +39,7 @@ module.exports = {
     } catch (err) {
       logger.error(`Prefix command failed (msg=${message.id})`, err);
       try {
-        await message.reply({
+        await respond(message, {
           embeds: [errorEmbed('System', 'Command Failed', 'An error occurred while running that command.')],
         });
       } catch {

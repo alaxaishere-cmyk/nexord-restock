@@ -10,6 +10,7 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle, MessageFlags } = require('discord.js');
+const { respond, boxify } = require('../../utils/box');
 
 const db = require('../../utils/database');
 const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER, attachImage } = require('../../utils/embeds');
@@ -52,7 +53,7 @@ function buildBanner() {
 
 async function postStore(target) {
   const payload = buildBanner();
-  const sent = await target.send(payload);
+  const sent = await target.send(boxify(payload));
   db.config.update((cfg) => {
     cfg.storeChannel = target.id;
     return cfg;
@@ -73,13 +74,13 @@ module.exports = {
   async execute(interaction) {
     try {
       await postStore(interaction.channel);
-      return interaction.reply({
+      return respond(interaction, {
         embeds: [successEmbed('Store', 'Store Posted', 'The store banner is live in this channel.')],
         flags: MessageFlags.Ephemeral,
       });
     } catch (err) {
       logger.error('Failed to post store banner', err);
-      return interaction.reply({
+      return respond(interaction, {
         embeds: [errorEmbed('Store', 'Failed', 'Could not post the store banner here (missing permissions?).')],
         flags: MessageFlags.Ephemeral,
       });
@@ -88,13 +89,13 @@ module.exports = {
 
   async messageExecute(message) {
     if (!message.member?.permissions?.has(PermissionFlagsBits.Administrator)) {
-      return message.reply({ embeds: [errorEmbed('Store', 'Admin Only', 'You need Administrator permission.') ] });
+      return respond(message, { embeds: [errorEmbed('Store', 'Admin Only', 'You need Administrator permission.') ] });
     }
     try {
       await postStore(message.channel);
     } catch (err) {
       logger.error('Failed to post store banner (prefix)', err);
-      await message.reply({ embeds: [errorEmbed('Store', 'Failed', 'Could not post the store banner here.')] });
+      await respond(message, { embeds: [errorEmbed('Store', 'Failed', 'Could not post the store banner here.')] });
     }
   },
 };

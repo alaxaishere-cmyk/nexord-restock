@@ -5,6 +5,7 @@
  */
 
 const { SlashCommandBuilder, PermissionFlagsBits, ChannelType, MessageFlags } = require('discord.js');
+const { respond } = require('../../utils/box');
 
 const db = require('../../utils/database');
 const { baseEmbed, successEmbed, errorEmbed, DIVIDER } = require('../../utils/embeds');
@@ -13,7 +14,7 @@ const { EMOJIS } = require('../../utils/emojis');
 
 async function setChannel(interaction, channel) {
   if (channel.type !== ChannelType.GuildText && !channel.isTextBased()) {
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [errorEmbed('Restock', 'Invalid Channel', 'Pick a text channel.')],
       flags: MessageFlags.Ephemeral,
     });
@@ -22,7 +23,7 @@ async function setChannel(interaction, channel) {
     cfg.restockChannel = channel.id;
     return cfg;
   });
-  return interaction.reply({
+  return respond(interaction, {
     embeds: [
       successEmbed(
         'Restock',
@@ -58,7 +59,7 @@ module.exports = {
     if (sub === 'set') return setChannel(interaction, interaction.options.getChannel('channel'));
 
     if (sub === 'show') {
-      return interaction.reply({
+      return respond(interaction, {
         embeds: [
           baseEmbed('Restock')
             .setTitle(`${EMOJIS.boost} RESTOCK ALERTS`)
@@ -77,7 +78,7 @@ module.exports = {
       c.restockChannel = null;
       return c;
     });
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [successEmbed('Restock', 'Disabled', 'Restock alerts have been turned off.')],
       flags: MessageFlags.Ephemeral,
     });
@@ -85,23 +86,23 @@ module.exports = {
 
   async messageExecute(message, args) {
     if (!message.member?.permissions?.has(PermissionFlagsBits.Administrator)) {
-      return message.reply({ embeds: [errorEmbed('Restock', 'Admin Only', 'You need Administrator permission.')] });
+      return respond(message, { embeds: [errorEmbed('Restock', 'Admin Only', 'You need Administrator permission.')] });
     }
     const sub = (args[0] || 'show').toLowerCase();
     const channel = message.mentions.channels.first();
     if (sub === 'set') {
-      if (!channel) return message.reply({ embeds: [errorEmbed('Restock', 'Usage', '`!restock set #channel`')] });
-      return setChannel({ ...wrap(message), reply: (p) => { const { flags, ephemeral, ...rest } = p || {}; return message.reply(rest); } }, channel);
+      if (!channel) return respond(message, { embeds: [errorEmbed('Restock', 'Usage', '`!restock set #channel`')] });
+      return setChannel({ ...wrap(message), reply: (p) => { const { flags, ephemeral, ...rest } = p || {}; return respond(message, rest); } }, channel);
     }
     if (sub === 'clear') {
       db.config.update((c) => {
         c.restockChannel = null;
         return c;
       });
-      return message.reply({ embeds: [successEmbed('Restock', 'Disabled', 'Restock alerts turned off.')] });
+      return respond(message, { embeds: [successEmbed('Restock', 'Disabled', 'Restock alerts turned off.')] });
     }
     const cfg = db.config.load();
-    return message.reply({
+    return respond(message, {
       embeds: [
         baseEmbed('Restock').setDescription(cfg.restockChannel ? `Alert channel: <#${cfg.restockChannel}>` : '_Not configured._'),
       ],
@@ -116,6 +117,6 @@ function wrap(message) {
     user: message.author,
     member: message.member,
     client: message.client,
-    reply: (p) => { const { flags, ephemeral, ...rest } = p || {}; return message.reply(rest); },
+    reply: (p) => { const { flags, ephemeral, ...rest } = p || {}; return respond(message, rest); },
   };
 }

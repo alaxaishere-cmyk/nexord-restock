@@ -7,6 +7,7 @@
  */
 
 const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
+const { respond } = require('../../utils/box');
 
 const db = require('../../utils/database');
 const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER } = require('../../utils/embeds');
@@ -19,14 +20,14 @@ function validSlot(slot) {
 
 function setSlot(interaction, slot, upiId) {
   if (!validSlot(slot)) {
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [errorEmbed('UPI QR', 'Invalid Slot', 'Slots range from **1 to 4** only.')],
       flags: MessageFlags.Ephemeral,
     });
   }
   const clean = upiId.trim();
   if (!clean || clean.length > 100) {
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [errorEmbed('UPI QR', 'Invalid UPI ID', 'Provide a valid UPI ID (e.g. `name@upi`).')],
       flags: MessageFlags.Ephemeral,
     });
@@ -39,7 +40,7 @@ function setSlot(interaction, slot, upiId) {
   });
   logger.info(`UPI slot ${slot} set to ${clean}`);
 
-  return interaction.reply({
+  return respond(interaction, {
     embeds: [
       successEmbed(
         'UPI QR',
@@ -53,7 +54,7 @@ function setSlot(interaction, slot, upiId) {
 
 function showSlot(interaction, slot) {
   if (!validSlot(slot)) {
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [errorEmbed('UPI QR', 'Invalid Slot', 'Slots range from **1 to 4** only.')],
       flags: MessageFlags.Ephemeral,
     });
@@ -75,7 +76,7 @@ function showSlot(interaction, slot) {
         : `${DIVIDER}\n_${EMOJIS.caution} Slot ${slot} is empty — set it with \`/upi qr set ${slot} <upi_id>\`._`
     );
 
-  return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+  return respond(interaction, { embeds: [embed], flags: MessageFlags.Ephemeral });
 }
 
 module.exports = {
@@ -115,20 +116,20 @@ module.exports = {
 
   async messageExecute(message, args) {
     if (!message.member?.permissions?.has(PermissionFlagsBits.Administrator)) {
-      return message.reply({ embeds: [errorEmbed('UPI QR', 'Admin Only', 'You need Administrator permission.')] });
+      return respond(message, { embeds: [errorEmbed('UPI QR', 'Admin Only', 'You need Administrator permission.')] });
     }
     const action = (args[0] || '').toLowerCase();
     const slot = Number.parseInt(args[1], 10);
 
     if (action === 'set') {
       const upiId = args[2];
-      if (!upiId) return message.reply({ embeds: [errorEmbed('UPI QR', 'Usage', '`!upi set <slot> <upi_id>`')] });
-      return setSlot({ reply: (p) => { const { flags, ephemeral, ...rest } = p || {}; return message.reply(rest); } }, slot, upiId);
+      if (!upiId) return respond(message, { embeds: [errorEmbed('UPI QR', 'Usage', '`!upi set <slot> <upi_id>`')] });
+      return setSlot({ reply: (p) => { const { flags, ephemeral, ...rest } = p || {}; return respond(message, rest); } }, slot, upiId);
     }
     if (action === 'slot') {
-      if (!Number.isInteger(slot)) return message.reply({ embeds: [errorEmbed('UPI QR', 'Usage', '`!upi slot <1-4>`')] });
-      return showSlot({ reply: (p) => { const { flags, ephemeral, ...rest } = p || {}; return message.reply(rest); } }, slot);
+      if (!Number.isInteger(slot)) return respond(message, { embeds: [errorEmbed('UPI QR', 'Usage', '`!upi slot <1-4>`')] });
+      return showSlot({ reply: (p) => { const { flags, ephemeral, ...rest } = p || {}; return respond(message, rest); } }, slot);
     }
-    return message.reply({ embeds: [errorEmbed('UPI QR', 'Usage', '`!upi set <slot> <upi_id>` • `!upi slot <1-4>`')] });
+    return respond(message, { embeds: [errorEmbed('UPI QR', 'Usage', '`!upi set <slot> <upi_id>` • `!upi slot <1-4>`')] });
   },
 };

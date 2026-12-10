@@ -16,6 +16,7 @@ const {
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle, MessageFlags } = require('discord.js');
+const { respond } = require('../utils/box');
 
 const { baseEmbed, errorEmbed, colors, DIVIDER } = require('../utils/embeds');
 const { EMOJIS } = require('../utils/emojis');
@@ -198,7 +199,7 @@ function welcomeEmbed(type) {
 
 async function open(interaction, type) {
   const session = getSession(interaction.user.id, type, interaction.channelId);
-  return interaction.reply({
+  return respond(interaction, {
     embeds: [welcomeEmbed(type), baseEmbed('Builder').setDescription(statusLine(session.data))],
     components: panelComponents(session.data),
     flags: MessageFlags.Ephemeral,
@@ -288,7 +289,7 @@ async function askButtons(interaction) {
 }
 
 function replyExpired(interaction) {
-  return interaction.reply({
+  return respond(interaction, {
     embeds: [errorEmbed('Builder', 'Session Expired', 'Your 10-minute session ended. Run `/embed` or `/announce` again.')],
     flags: MessageFlags.Ephemeral,
   });
@@ -303,8 +304,8 @@ async function refreshPanel(interaction, session, note) {
     components: panelComponents(session.data),
     flags: MessageFlags.Ephemeral,
   };
-  if (interaction.deferred || interaction.replied) return interaction.editReply(payload);
-  return interaction.reply(payload);
+  if (interaction.deferred || interaction.replied) return respond(interaction, payload);
+  return respond(interaction, payload);
 }
 
 /* ------------------------------------------------------- router: buttons */
@@ -330,7 +331,7 @@ async function handleButton(interaction) {
   }
 
   if (action === 'preview') {
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [
         buildEmbed(session.data).setFooter({
           text: `Nexord Digital • Preview — ${session.type === 'announce' ? 'Announcement' : 'Embed Builder'}`,
@@ -344,7 +345,7 @@ async function handleButton(interaction) {
   if (action === 'send') {
     const channel = await interaction.guild.channels.fetch(session.channelId).catch(() => null);
     if (!channel || !channel.isTextBased()) {
-      return interaction.reply({
+      return respond(interaction, {
         embeds: [errorEmbed('Builder', 'Channel Missing', 'I can no longer send to that channel.')],
         flags: MessageFlags.Ephemeral,
       });
@@ -361,7 +362,7 @@ async function handleButton(interaction) {
     });
 
     endSession(interaction);
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [
         baseEmbed('Builder')
           .setColor(colors.success)
@@ -374,7 +375,7 @@ async function handleButton(interaction) {
 
   if (action === 'cancel') {
     endSession(interaction);
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [baseEmbed('Builder').setColor(colors.error).setTitle('🗑️ Builder cancelled.')],
       flags: MessageFlags.Ephemeral,
     });
@@ -396,7 +397,7 @@ async function handleModal(interaction) {
     const value = interaction.fields.getTextInputValue('value');
     if (field === 'color') {
       if (value && !parseColor(value)) {
-        return interaction.reply({
+        return respond(interaction, {
           embeds: [errorEmbed('Builder', 'Invalid Color', 'Use a hex color like `#f1c40f`.')],
           flags: MessageFlags.Ephemeral,
         });
@@ -404,7 +405,7 @@ async function handleModal(interaction) {
       if (value) session.data.color = value;
     } else if (field === 'image' || field === 'thumbnail') {
       if (value && !/^https?:\/\//i.test(value)) {
-        return interaction.reply({
+        return respond(interaction, {
           embeds: [errorEmbed('Builder', 'Invalid URL', 'Must start with `http://` or `https://`.')],
           flags: MessageFlags.Ephemeral,
         });
@@ -427,7 +428,7 @@ async function handleModal(interaction) {
       fields.push({ name, value, inline: /^(true|1|yes|y)$/i.test(inline) });
     }
     if (fields.length > 25) {
-      return interaction.reply({
+      return respond(interaction, {
         embeds: [errorEmbed('Builder', 'Too Many Fields', 'Maximum 25 fields allowed.')],
         flags: MessageFlags.Ephemeral,
       });
@@ -446,7 +447,7 @@ async function handleModal(interaction) {
       const [label, url, styleRaw] = trimmed.split('|').map((s) => (s ?? '').trim());
       if (!label || !url) continue;
       if (!/^https?:\/\//i.test(url)) {
-        return interaction.reply({
+        return respond(interaction, {
           embeds: [errorEmbed('Builder', 'Invalid Button URL', `URL must start with http(s):// — check **${label}**.`)],
           flags: MessageFlags.Ephemeral,
         });
@@ -454,7 +455,7 @@ async function handleModal(interaction) {
       buttons.push({ label, url, style: styleMap[(styleRaw || 'grey').toLowerCase()] || ButtonStyle.Secondary });
     }
     if (buttons.length > 5) {
-      return interaction.reply({
+      return respond(interaction, {
         embeds: [errorEmbed('Builder', 'Too Many Buttons', 'Maximum 5 buttons allowed (Discord limit).')],
         flags: MessageFlags.Ephemeral,
       });

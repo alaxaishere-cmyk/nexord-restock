@@ -5,6 +5,7 @@
  */
 
 const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
+const { respond } = require('../../utils/box');
 
 const db = require('../../utils/database');
 const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER } = require('../../utils/embeds');
@@ -65,11 +66,11 @@ module.exports = {
     const target = interaction.options.getUser('user') || interaction.user;
 
     if (sub === 'balance') {
-      return interaction.reply({ embeds: [balanceEmbed(target.id)], flags: MessageFlags.Ephemeral });
+      return respond(interaction, { embeds: [balanceEmbed(target.id)], flags: MessageFlags.Ephemeral });
     }
 
     if (!isAdmin(interaction)) {
-      return interaction.reply({
+      return respond(interaction, {
         embeds: [errorEmbed('Wallet', 'Admin Only', 'You need Administrator permission for that.')],
         flags: MessageFlags.Ephemeral,
       });
@@ -83,7 +84,7 @@ module.exports = {
       else newBalance = db.setBalance(target.id, amount);
 
       logger.info(`Wallet ${sub}: ${target.id} ${amount} → ${newBalance}`);
-      return interaction.reply({
+      return respond(interaction, {
         embeds: [
           successEmbed(
             'Wallet',
@@ -94,7 +95,7 @@ module.exports = {
         flags: MessageFlags.Ephemeral,
       });
     } catch (err) {
-      return interaction.reply({
+      return respond(interaction, {
         embeds: [errorEmbed('Wallet', 'Failed', err.message)],
         flags: MessageFlags.Ephemeral,
       });
@@ -104,7 +105,7 @@ module.exports = {
   async messageExecute(message, args) {
     const sub = (args[0] || 'balance').toLowerCase();
     const target = message.mentions.users.first() || message.author;
-    const reply = (p) => message.reply(p);
+    const reply = (p) => respond(message, p);
 
     if (sub === 'balance' || sub === 'bal') return reply({ embeds: [balanceEmbed(target.id)] });
 

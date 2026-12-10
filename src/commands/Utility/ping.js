@@ -3,6 +3,7 @@
 /** /ping — latency & health check. */
 
 const { SlashCommandBuilder, MessageFlags } = require('discord.js');
+const { respond, boxify } = require('../../utils/box');
 const { baseEmbed, colors, DIVIDER } = require('../../utils/embeds');
 const { EMOJIS } = require('../../utils/emojis');
 
@@ -13,9 +14,9 @@ module.exports = {
   data: new SlashCommandBuilder().setName('ping').setDescription('Check bot latency and health'),
 
   async execute(interaction) {
-    const sent = await interaction.reply({ content: 'Pinging…', fetchReply: true, flags: MessageFlags.Ephemeral });
+    const sent = await respond(interaction, { content: 'Pinging…', fetchReply: true, flags: MessageFlags.Ephemeral });
     const roundtrip = sent.createdTimestamp - interaction.createdTimestamp;
-    return interaction.editReply({
+    return respond(interaction, {
       embeds: [
         baseEmbed('System')
           .setColor(colors.success)
@@ -33,8 +34,8 @@ module.exports = {
 
   async messageExecute(message) {
     const start = Date.now();
-    const sent = await message.reply('Pinging…');
-    await sent.edit({
+    const sent = await respond(message, 'Pinging…');
+    await sent.edit(boxify({
       content: null,
       embeds: [
         baseEmbed('System')
@@ -47,7 +48,7 @@ module.exports = {
             { name: `${EMOJIS.legend} Uptime`, value: `\`${formatUptime(message.client.uptime)}\``, inline: true }
           ),
       ],
-    });
+    }));
   },
 };
 

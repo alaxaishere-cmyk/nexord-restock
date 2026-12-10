@@ -14,6 +14,7 @@ const {
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle, MessageFlags } = require('discord.js');
+const { respond } = require('./box');
 
 const db = require('./database');
 const { buildTranscript } = require('./transcripts');
@@ -136,13 +137,13 @@ async function closeFlow(interaction) {
   const allowed =
     interaction.user.id === creatorId || isStaff(interaction) || !creatorId;
   if (!allowed) {
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [errorEmbed('Tickets', 'Not Allowed', 'Only the ticket creator or staff can close this ticket.')],
       flags: MessageFlags.Ephemeral,
     });
   }
 
-  await interaction.reply({
+  await respond(interaction, {
     embeds: [
       baseEmbed('Tickets')
         .setColor(colors.gold)
@@ -226,14 +227,14 @@ async function askCreditAmount(interaction) {
 
 async function handleCreditModal(interaction) {
   if (!isStaff(interaction)) {
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [errorEmbed('Deposit', 'Staff Only', 'Only admins can credit balances.')],
       flags: MessageFlags.Ephemeral,
     });
   }
   const amount = Number.parseFloat(interaction.fields.getTextInputValue('amount'));
   if (!Number.isFinite(amount) || amount <= 0) {
-    return interaction.reply({
+    return respond(interaction, {
       embeds: [errorEmbed('Deposit', 'Invalid Amount', 'Enter a positive number.')],
       flags: MessageFlags.Ephemeral,
     });
@@ -258,7 +259,7 @@ async function handleCreditModal(interaction) {
     logger.warn(`Could not edit deposit message: ${err.message}`);
   }
 
-  return interaction.reply({
+  return respond(interaction, {
     embeds: [
       baseEmbed('Deposit')
         .setColor(colors.success)
