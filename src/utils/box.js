@@ -115,13 +115,14 @@ class Box {
 
   /**
    * Final payload: { components: [container], files?, ...extra }.
-   * Extra keys (flags, content) pass through untouched.
+   * v2ize() ensures IS_COMPONENTS_V2 is set — required for type-17 on the
+   * wire (channel.send sites skip boxify, so the flag must live here).
    */
   payload(extra = {}) {
     const out = { components: [this.container], ...extra };
     if (this.files.length) out.files = [...(extra.files || []), ...this.files];
     else if (extra.files) out.files = extra.files;
-    return out;
+    return v2ize(out);
   }
 }
 
