@@ -21,6 +21,7 @@ const {
   MediaGalleryBuilder,
 } = require('@discordjs/builders');
 const { colors, DIVIDER, assetExists, assetFile } = require('./embeds');
+const { MessageFlags } = require('discord.js');
 
 /* ------------------------------------------------------------ internals */
 
@@ -131,6 +132,18 @@ function box(system) {
 /* --------------------------------------------------- auto conversion */
 
 /**
+ * Containers are "components v2": the API REQUIRES MessageFlags.IsComponentsV2
+ * (1 << 15) or it rejects type-17 with `must be one of (1,)`. v2 messages also
+ * forbid `content` / `allowedMentions` — text lives in TextDisplays.
+ */
+function v2ize(out) {
+  out.flags = (Number(out.flags) || 0) | MessageFlags.IsComponentsV2;
+  delete out.content;
+  delete out.allowedMentions;
+  return out;
+}
+
+/**
  * Convert an embed-style payload into a container payload.
  * Content-only payloads (no embeds, no rows) pass through unchanged.
  *
@@ -148,7 +161,7 @@ function boxify(payload = {}) {
     if (first && first.type === 17) {
       const out = { components: rows, ...rest };
       if (Array.isArray(files) && files.length) out.files = files;
-      return out;
+      return v2ize(out);
     }
   }
 
@@ -206,7 +219,7 @@ function boxify(payload = {}) {
     const kept = files.filter((f) => !(f && f.name && dropped.has(f.name)));
     if (kept.length) out.files = kept;
   }
-  return out;
+  return v2ize(out);
 }
 
 /**
@@ -220,7 +233,13 @@ function respond(target, payload = {}) {
 
   if (!isInteraction) {
     const { flags, ephemeral, ...rest } = boxed;
-    return target.reply(rest);
+    const hasContainer = Array.isArray(rest.components)
+      && rest.components.some((c) => {
+        const j = c && typeof c.toJSON === 'function' ? c.toJSON() : c;
+        return j && j.type === 17;
+      });
+    // plain messages: carry only the v2 bit (ephemeral is meaningless here)
+    return target.reply(hasContainer ? { ...rest, flags: MessageFlags.IsComponentsV2 } : rest);
   }
   if (target.deferred || target.replied) {
     const { flags, ephemeral, ...rest } = boxed;

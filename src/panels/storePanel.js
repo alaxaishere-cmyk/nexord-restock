@@ -509,7 +509,7 @@ function paymentPayload(product, qty) {
 /* ------------------------------------------------------ purchase flow */
 
 async function completePurchase(interaction, method, productId, qty) {
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
 
   const product = allProducts().find((p) => p.id === productId);
   if (!product) {

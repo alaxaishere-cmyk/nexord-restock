@@ -149,14 +149,9 @@ async function openTicket(user, guild, sourceChannel, reason, reply) {
     );
 
   try {
-    await channel.send(
-      boxify({
-        content: `<@${user.id}>`,
-        embeds: [embed],
-        components: [ticketManager.closeRow()],
-        allowedMentions: { parse: ['users'] },
-      })
-    );
+    // v2 containers can't carry content — mention first, container second
+    await channel.send({ content: `<@${user.id}>`, allowedMentions: { parse: ['users'] } });
+    await channel.send(boxify({ embeds: [embed], components: [ticketManager.closeRow()] }));
   } catch (err) {
     logger.error('Failed to post ticket embed', err);
   }

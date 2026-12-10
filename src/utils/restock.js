@@ -129,12 +129,13 @@ async function notifyRestock(guild, product, amountAdded) {
         .setEmoji('⚡')
     );
 
-    const payload = {
+    // v2 containers can't carry content — ping first, container panel second
+    await channel.send({
       content,
-      embeds: [embed],
-      components: [row],
       allowedMentions: { parse: ['here', 'users'] },
-    };
+    });
+
+    const payload = { embeds: [embed], components: [row] };
     if (files.length) payload.files = files;
 
     await channel.send(boxify(payload));
