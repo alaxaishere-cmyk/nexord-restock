@@ -92,7 +92,9 @@ function overviewPayload(client) {
         `▸ \`/store\` — post the store banner\n` +
         `▸ \`/catalog\` — browse & buy products\n` +
         `▸ \`/deposit\` — top up via UPI / LTC\n` +
-        `▸ \`/ticket\` — open a support ticket\n` +
+        `▸ \`/verify\` — verification wall (Admin)\n` +
+        `▸ \`/ticket open\` — open a support ticket\n` +
+        `▸ \`/ticket panel\` — post the public support panel\n` +
         `${DIVIDER}\n` +
         `${EMOJIS.gems} **${total}** commands registered  •  use the menu below to explore`
     );

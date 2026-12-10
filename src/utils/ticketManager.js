@@ -274,6 +274,7 @@ async function handleCreditModal(interaction) {
 
 async function handleButton(interaction) {
   const action = interaction.customId.split(':')[1];
+  if (action === 'open') return require('../commands/Utility/ticket').openFromButton(interaction);
   if (action === 'close') return closeFlow(interaction);
   if (action === 'credit') return askCreditAmount(interaction);
   throw new Error(`Unknown ticket action: ${action}`);
