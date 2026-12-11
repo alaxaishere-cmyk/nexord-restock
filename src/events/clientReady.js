@@ -24,6 +24,14 @@ module.exports = {
       status: 'online',
     });
 
+    // Ticket auto-delete sweeper (timer + idle), runs every 30s.
+    if (!client.__nexordTicketSweep) {
+      client.__nexordTicketSweep = setInterval(() => {
+        const { sweepTickets } = require('../utils/ticketManager');
+        sweepTickets(client).catch((err) => logger.error('Ticket sweep failed', err));
+      }, 30_000);
+    }
+
     // Guild nickname = brand name.
     for (const guild of client.guilds.cache.values()) {
       try {

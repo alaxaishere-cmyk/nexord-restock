@@ -24,6 +24,29 @@ const ticketManager = require('../../utils/ticketManager');
 const db = require('../../utils/database');
 const logger = require('../../utils/logger');
 
+/** Shared timer choices (slash dropdowns). */
+const TIMER_CHOICES = [
+  { name: 'Off', value: 'off' },
+  { name: '10 minutes', value: '10m' },
+  { name: '30 minutes', value: '30m' },
+  { name: '1 hour', value: '1h' },
+  { name: '3 hours', value: '3h' },
+  { name: '6 hours', value: '6h' },
+  { name: '12 hours', value: '12h' },
+  { name: '24 hours', value: '24h' },
+];
+const TIMER_MS = {
+  off: 0,
+  '10m': 6e5,
+  '30m': 18e5,
+  '1h': 36e5,
+  '3h': 108e5,
+  '6h': 216e5,
+  '12h': 432e5,
+  '24h': 864e5,
+};
+
+
 module.exports = {
   category: 'Utility',
   aliases: ['ticket', 't'],
@@ -36,18 +59,60 @@ module.exports = {
         .setName('open')
         .setDescription('Open a private support ticket')
         .addStringOption((o) => o.setName('reason').setDescription('What do you need help with?'))
+        .addStringOption((o) =>
+          o
+            .setName('auto-delete')
+            .setDescription('Auto-delete this ticket after a while')
+            .setChoices(TIMER_CHOICES)
+        )
     )
     .addSubcommand((sub) =>
       sub.setName('panel').setDescription('Post the public ticket panel in this channel')
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('idle')
+        .setDescription('Auto-delete tickets with no activity for a while (Admin)')
+        .addStringOption((o) =>
+          o.setName('timer').setDescription('Idle timeout before auto-delete').setChoices(TIMER_CHOICES).setRequired(true)
+        )
     ),
 
   async execute(interaction) {
     const sub = interaction.options.getSubcommand();
     if (sub === 'panel') return postPanel(interaction);
+    if (sub === 'idle') {
+      if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages)) {
+        return respond(interaction, {
+          embeds: [errorEmbed('Tickets', 'Missing Permission', 'You need **Manage Messages** to change auto-delete.')],
+          flags: MessageFlags.Ephemeral,
+        });
+      }
+      const timer = interaction.options.getString('timer', true);
+      const ms = TIMER_MS[timer] ?? 0;
+      db.config.update((cfg) => {
+        cfg.ticketIdle = ms;
+        return cfg;
+      });
+      return respond(interaction, {
+        embeds: [
+          successEmbed(
+            'Tickets',
+            'Idle Auto-Delete Set',
+            ms
+              ? `${EMOJIS.tick} Tickets with **no messages for ${timer}** will be auto-deleted (transcript DM'd first).`
+              : `${EMOJIS.tick} Idle auto-delete is now **off**.`
+          ),
+        ],
+        flags: MessageFlags.Ephemeral,
+      });
+    }
     const reason = interaction.options.getString('reason') || 'No reason provided';
+    const autoMs = TIMER_MS[interaction.options.getString('auto-delete') || 'off'] ?? 0;
     await respond(interaction, loadingPayload('Opening your private ticket…'));
     return openTicket(interaction.user, interaction.guild, interaction.channel, reason, (p) =>
-      respond(interaction, { ...p, flags: MessageFlags.Ephemeral })
+      respond(interaction, { ...p, flags: MessageFlags.Ephemeral }),
+      autoMs
     );
   },
 
@@ -125,7 +190,7 @@ function openTicketChannels(guild, userId) {
     .map((c) => c.id);
 }
 
-async function openTicket(user, guild, sourceChannel, reason, reply) {
+async function openTicket(user, guild, sourceChannel, reason, reply, autoDeleteMs = 0) {
   // --- Verify gate (only when a Verified role is configured) ------------
   const cfg = db.config.load();
   if (cfg.verifiedRole && guild.members && typeof guild.members.fetch === 'function') {
@@ -165,7 +230,7 @@ async function openTicket(user, guild, sourceChannel, reason, reply) {
       name: channelName,
       userId: user.id,
       type: 'support',
-      meta: { serial, reason, userId: user.id },
+      meta: { serial, reason, userId: user.id, autoDelete: autoDeleteMs || undefined },
     });
   } catch (err) {
     logger.error('Support ticket creation failed', err);
@@ -187,6 +252,15 @@ async function openTicket(user, guild, sourceChannel, reason, reply) {
     await channel.send(boxify({ embeds: [embed], components: [ticketManager.closeRow()] }));
   } catch (err) {
     logger.error('Failed to post ticket embed', err);
+  }
+
+  if (autoDeleteMs) {
+    try {
+      const when = new Date(Date.now() + autoDeleteMs).toLocaleString('en-GB', { hour12: false });
+      await channel.setTopic(`⏳ auto-delete: ${when}`);
+    } catch (err) {
+      logger.warn(`Could not set auto-delete topic: ${err.message}`);
+    }
   }
 
   logger.info(`Support ticket ${serial} opened by ${user.id} → #${channel.name}`);

@@ -16,6 +16,9 @@ module.exports = {
     try {
       if (!message.guild || message.author.bot) return;
 
+      // Any message inside a ticket channel resets the idle auto-delete timer.
+      require('../utils/ticketManager').touchTicket(message.channel);
+
       const prefix = process.env.PREFIX || '!';
       if (!message.content.startsWith(prefix)) return;
 
