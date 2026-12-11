@@ -25,7 +25,7 @@ const {
   TextInputStyle,
   MessageFlags,
 } = require('discord.js');
-const { respond, boxify, box } = require('../utils/box');
+const { respond, boxify, box, loadingPayload } = require('../utils/box');
 
 const db = require('../utils/database');
 const {
@@ -509,7 +509,7 @@ function paymentPayload(product, qty) {
 /* ------------------------------------------------------ purchase flow */
 
 async function completePurchase(interaction, method, productId, qty) {
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
+  await respond(interaction, loadingPayload('Processing your purchase…'));
 
   const product = allProducts().find((p) => p.id === productId);
   if (!product) {

@@ -14,3 +14,7 @@ Thumbs.db
 .idea/
 .vscode/
 .bot.pid
+
+# Runtime data
+src/data/vouches.json
+src/data/restock-notify.json

@@ -249,4 +249,17 @@ function respond(target, payload = {}) {
   return target.reply(boxed);
 }
 
-module.exports = { Box, box, boxify, respond, stripDividers };
+/**
+ * Ephemeral "working…" container — the ACK-FIRST acknowledgement:
+ * reply instantly (fresh reply carries the V2 flag reliably), do the slow
+ * work, then editReply() the final box onto the same message.
+ */
+function loadingPayload(text = 'Hang tight while I set things up…') {
+  return box('System')
+    .heading('⏳ Nexord - Working')
+    .rule()
+    .text(text)
+    .payload({ flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
+}
+
+module.exports = { Box, box, boxify, respond, stripDividers, loadingPayload };

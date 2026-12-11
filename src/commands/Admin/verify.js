@@ -24,7 +24,7 @@ const {
   ButtonStyle,
   MessageFlags,
 } = require('discord.js');
-const { respond, box } = require('../../utils/box');
+const { respond, box, loadingPayload } = require('../../utils/box');
 
 const db = require('../../utils/database');
 const {
@@ -122,7 +122,7 @@ async function lockChannels(guild, verifyChannel, role) {
 /* ------------------------------------------------------- slash commands */
 
 async function runSetup(interaction) {
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
+  await respond(interaction, loadingPayload('Setting up the verification wall…'));
 
   const target = interaction.options.getChannel('channel');
   const explicitRole = interaction.options.getRole('role');

@@ -10,7 +10,7 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle, MessageFlags } = require('discord.js');
-const { respond, boxify } = require('../../utils/box');
+const { respond, boxify, loadingPayload } = require('../../utils/box');
 
 const db = require('../../utils/database');
 const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER, attachImage } = require('../../utils/embeds');
@@ -73,6 +73,7 @@ module.exports = {
 
   async execute(interaction) {
     try {
+      await respond(interaction, loadingPayload('Posting the store banner…'));
       await postStore(interaction.channel);
       return respond(interaction, {
         embeds: [successEmbed('Store', 'Store Posted', 'The store banner is live in this channel.')],
