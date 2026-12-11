@@ -130,6 +130,98 @@ function creditRow() {
 
 /* ------------------------------------------------------- close flow */
 
+/* ------------------------------------- auto-delete (timer + idle) */
+
+/** channelId → last message time (ticket channels only). */
+const activity = new Map();
+
+/** Called from messageCreate for any message inside a ticket channel. */
+function touchTicket(channel) {
+  if (channel && channel.name && channel.name.startsWith('ticket-')) {
+    activity.set(channel.id, Date.now());
+  }
+}
+
+/** Snowflake → epoch ms (fallback when activity map is cold). */
+function snowflakeTs(id) {
+  try {
+    return Number((BigInt(id) >> 22n) + 1420070400000n);
+  } catch {
+    return 0;
+  }
+}
+
+function lastActivity(channel, fallback) {
+  return (
+    activity.get(channel.id) ||
+    (channel.lastMessageId ? snowflakeTs(channel.lastMessageId) : 0) ||
+    fallback ||
+    channel.createdAt ||
+    Date.now()
+  );
+}
+
+/**
+ * Close a ticket without an interaction: transcript → DM creator → delete.
+ * Used by the auto-delete sweeper (timer / idle).
+ */
+async function closeTicketChannel(channel, reason) {
+  const entry = db.getTicket(channel.id);
+  const creatorId = entry?.creatorId;
+
+  let transcript;
+  try {
+    transcript = await buildTranscript(channel);
+  } catch (err) {
+    logger.warn(`Transcript failed for #${channel.name}: ${err.message}`);
+  }
+
+  if (transcript && creatorId) {
+    try {
+      const user = await channel.client.users.fetch(creatorId);
+      await user.send({
+        content: `${EMOJIS.ticket} Transcript for **#${channel.name}** — ${reason}`,
+        files: [transcript],
+      });
+    } catch (err) {
+      logger.warn(`Could not DM transcript to ${creatorId}: ${err.message}`);
+    }
+  }
+
+  db.removeTicket(channel.id);
+  activity.delete(channel.id);
+  await channel.delete(`Nexord ${reason}`);
+  logger.info(`Auto-deleted #${channel.name} (${reason})`);
+}
+
+/**
+ * Sweep every ticket channel: hard lifetime (meta.autoDelete) or guild-wide
+ * idle timeout (cfg.ticketIdle — no messages for that long).
+ */
+async function sweepTickets(client) {
+  const cfg = db.config.load();
+  const idleMs = Number(cfg.ticketIdle) || 0;
+
+  for (const guild of client.guilds.cache.values()) {
+    for (const ch of guild.channels.cache.values()) {
+      if (!ch || !ch.name || !ch.name.startsWith('ticket-') || typeof ch.delete !== 'function') continue;
+      try {
+        const entry = db.getTicket(ch.id);
+        const created = (entry && entry.createdAt) || ch.createdAt || Date.now();
+        const autoMs = Number(entry && entry.meta && entry.meta.autoDelete) || 0;
+
+        let reason = null;
+        if (autoMs && Date.now() - created >= autoMs) reason = 'auto-delete timer';
+        else if (idleMs && Date.now() - lastActivity(ch, created) >= idleMs) reason = 'auto-delete idle';
+
+        if (reason) await closeTicketChannel(ch, reason);
+      } catch (err) {
+        logger.error(`Ticket sweep failed for #${ch.name}: ${err.message}`);
+      }
+    }
+  }
+}
+
 async function closeFlow(interaction) {
   const entry = db.getTicket(interaction.channelId);
   const creatorId = entry?.creatorId;
@@ -294,4 +386,7 @@ module.exports = {
   creditRow,
   handleButton,
   handleModal,
+  touchTicket,
+  sweepTickets,
+  closeTicketChannel,
 };
