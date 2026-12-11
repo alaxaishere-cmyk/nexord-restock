@@ -8,7 +8,7 @@ module.exports = {
   name: 'clientReady',
   once: true,
 
-  execute(client) {
+  async execute(client) {
     // Guard: never run twice.
     if (client.__nexordReady) return;
     client.__nexordReady = true;
@@ -20,8 +20,18 @@ module.exports = {
     logger.info(`✔ Serving ${client.guilds.cache.size} guild(s) • ${client.commands.size} commands`);
 
     client.user.setPresence({
-      activities: [{ name: 'Nexord Digital • Instant Delivery', type: ActivityType.Watching }],
+      activities: [{ name: 'Nexord Management • Instant Delivery', type: ActivityType.Watching }],
       status: 'online',
     });
+
+    // Guild nickname = brand name.
+    for (const guild of client.guilds.cache.values()) {
+      try {
+        await guild.members.me.setNickname('Nexord Management');
+        logger.info(`✔ Nickname set to "Nexord Management" in ${guild.name}`);
+      } catch (err) {
+        logger.warn(`Could not set nickname in ${guild.name}: ${err.message}`);
+      }
+    }
   },
 };

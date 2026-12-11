@@ -6,7 +6,7 @@
  */
 
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
-const { respond, boxify } = require('../utils/box');
+const { respond, boxify, loadingPayload } = require('../utils/box');
 
 const db = require('../utils/database');
 const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER, attachImage } = require('../utils/embeds');
@@ -58,7 +58,7 @@ async function send(interaction) {
 }
 
 async function openDepositTicket(interaction, method) {
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
+  await respond(interaction, loadingPayload('Opening your deposit ticket…'));
 
   const cfg = db.config.load();
   const serial = db.formatSerial(db.nextSerial());

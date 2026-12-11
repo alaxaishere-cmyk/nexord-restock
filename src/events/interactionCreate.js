@@ -83,6 +83,10 @@ module.exports = {
         }
       }
     } catch (err) {
+      if (err && err.code === 10062) {
+        logger.warn(`Expired interaction skipped (id=${interaction.customId || interaction.commandName})`);
+        return;
+      }
       logger.error(`Interaction failed (user=${interaction.user?.id}, id=${interaction.customId || interaction.commandName})`, err);
       const payload = {
         embeds: [errorEmbed('System', 'Something Broke', 'An error occurred while processing that. Please try again.')],

@@ -16,9 +16,9 @@ const {
   ButtonBuilder,
   ButtonStyle,
 } = require('discord.js');
-const { respond, boxify, box } = require('../../utils/box');
+const { respond, boxify, box, loadingPayload } = require('../../utils/box');
 
-const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER } = require('../../utils/embeds');
+const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER, quote } = require('../../utils/embeds');
 const { EMOJIS } = require('../../utils/emojis');
 const ticketManager = require('../../utils/ticketManager');
 const db = require('../../utils/database');
@@ -45,6 +45,7 @@ module.exports = {
     const sub = interaction.options.getSubcommand();
     if (sub === 'panel') return postPanel(interaction);
     const reason = interaction.options.getString('reason') || 'No reason provided';
+    await respond(interaction, loadingPayload('Opening your private ticket…'));
     return openTicket(interaction.user, interaction.guild, interaction.channel, reason, (p) =>
       respond(interaction, { ...p, flags: MessageFlags.Ephemeral })
     );
@@ -67,6 +68,7 @@ module.exports = {
 
   /** Button path — `ticket:open` (support panel + verify shortcut). */
   async openFromButton(interaction) {
+    await respond(interaction, loadingPayload('Opening your private ticket…'));
     return openTicket(interaction.user, interaction.guild, interaction.channel, 'Support (panel)', (p) =>
       respond(interaction, { ...p, flags: MessageFlags.Ephemeral })
     );
@@ -107,6 +109,22 @@ async function postPanel(interaction) {
   });
 }
 
+const MAX_OPEN_TICKETS = 2;
+
+/** IDs of the user's currently-open support ticket channels. */
+function openTicketChannels(guild, userId) {
+  if (!guild || !guild.channels || !guild.channels.cache) return [];
+  return guild.channels.cache
+    .filter(
+      (c) =>
+        c.name.startsWith('ticket-') &&
+        c.permissionOverwrites &&
+        c.permissionOverwrites.cache &&
+        c.permissionOverwrites.cache.has(userId)
+    )
+    .map((c) => c.id);
+}
+
 async function openTicket(user, guild, sourceChannel, reason, reply) {
   // --- Verify gate (only when a Verified role is configured) ------------
   const cfg = db.config.load();
@@ -120,6 +138,21 @@ async function openTicket(user, guild, sourceChannel, reason, reply) {
         embeds: [errorEmbed('Tickets', 'Verify First', `${EMOJIS.tick} ${where}`)],
       });
     }
+  }
+
+  // --- Max open tickets per user (2) ------------------------------------
+  const open = openTicketChannels(guild, user.id);
+  if (open.length >= MAX_OPEN_TICKETS) {
+    const list = open.map((id) => `• <#${id}>`).join('\n');
+    return reply({
+      embeds: [
+        errorEmbed(
+          'Tickets',
+          'Ticket Limit',
+          `${EMOJIS.tick} You already have **${open.length} open tickets** (max **${MAX_OPEN_TICKETS}**).\n${list}\n${quote('Close one before opening another.')}`
+        ),
+      ],
+    });
   }
 
   const username = ticketManager.sanitizeName(user.username);
