@@ -153,6 +153,18 @@ function removeTicket(channelId) {
   });
 }
 
+function markTicketClosed(channelId, reason, name) {
+  return tickets.update((doc) => {
+    const t = doc.tickets[channelId];
+    if (t) {
+      t.closedAt = Date.now();
+      t.closedReason = reason || 'closed';
+      if (name) t.name = name;
+    }
+    return t || null;
+  });
+}
+
 module.exports = {
   DATA_DIR,
   JsonStore,
@@ -171,4 +183,5 @@ module.exports = {
   addTicket,
   getTicket,
   removeTicket,
+  markTicketClosed,
 };

@@ -14,11 +14,11 @@ const {
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle, MessageFlags } = require('discord.js');
-const { respond } = require('./box');
+const { respond, box, boxify } = require('./box');
 
 const db = require('./database');
 const { buildTranscript } = require('./transcripts');
-const { baseEmbed, errorEmbed, colors, DIVIDER } = require('./embeds');
+const { baseEmbed, errorEmbed, successEmbed, colors, DIVIDER, quote } = require('./embeds');
 const { EMOJIS } = require('./emojis');
 const logger = require('./logger');
 
@@ -165,6 +165,58 @@ function lastActivity(channel, fallback) {
  * Close a ticket without an interaction: transcript → DM creator → delete.
  * Used by the auto-delete sweeper (timer / idle).
  */
+function fmtDur(ms) {
+  const m = Math.max(1, Math.round(ms / 60000));
+  const h = Math.floor(m / 60);
+  const mm = m % 60;
+  return h ? `${h}h ${mm}m` : `${m}m`;
+}
+
+/** 🔓 Reopen button for ticket-log messages. */
+function reopenRow(channelId) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`ticket:reopen:${channelId}`)
+      .setLabel('Reopen Ticket')
+      .setStyle(ButtonStyle.Success)
+      .setEmoji('🔓')
+  );
+}
+
+/** Premium log container: close info + transcript + reopen button. */
+function ticketLogPayload({ entry, channelName, closedBy, closeReason, reopenId, transcript }) {
+  const payload = box('Tickets')
+    .heading(`${EMOJIS.ticket} Nexord - Ticket Log`)
+    .rule()
+    .text(
+      `**Channel:** #${channelName}\n**Creator:** <@${(entry && entry.creatorId) || 'unknown'}>\n**Reason:** ${(entry && entry.meta && entry.meta.reason) || '—'}`
+    )
+    .rule()
+    .text(
+      `**Closed by:** ${closedBy}\n**Close reason:** ${closeReason}\n**Duration:** ${fmtDur(Date.now() - ((entry && entry.createdAt) || Date.now()))}`
+    )
+    .rule()
+    .row(reopenRow(reopenId))
+    .payload();
+  if (transcript) payload.files = [transcript];
+  return payload;
+}
+
+/** Post a ticket log to cfg.ticketLogChannel (no-op when unset). */
+async function postTicketLog(guild, opts) {
+  try {
+    const cfg = db.config.load();
+    if (!cfg.ticketLogChannel || !guild) return;
+    const ch =
+      guild.channels.cache.get(cfg.ticketLogChannel) ||
+      (await guild.channels.fetch(cfg.ticketLogChannel).catch(() => null));
+    if (!ch || typeof ch.send !== 'function') return;
+    await ch.send(ticketLogPayload(opts));
+  } catch (err) {
+    logger.warn(`Ticket log post failed: ${err.message}`);
+  }
+}
+
 async function closeTicketChannel(channel, reason) {
   const entry = db.getTicket(channel.id);
   const creatorId = entry?.creatorId;
@@ -188,7 +240,15 @@ async function closeTicketChannel(channel, reason) {
     }
   }
 
-  db.removeTicket(channel.id);
+  await postTicketLog(channel.guild, {
+    entry,
+    channelName: channel.name,
+    closedBy: 'Auto-delete',
+    closeReason: reason,
+    reopenId: channel.id,
+    transcript,
+  });
+  db.markTicketClosed(channel.id, reason, channel.name);
   activity.delete(channel.id);
   await channel.delete(`Nexord ${reason}`);
   logger.info(`Auto-deleted #${channel.name} (${reason})`);
@@ -280,8 +340,16 @@ async function closeFlow(interaction) {
     }
   }
 
-  // 3) Delete the channel 5 seconds later
-  db.removeTicket(interaction.channelId);
+  // 3) Log to the ticket-logs channel, then delete 5 seconds later
+  await postTicketLog(interaction.guild, {
+    entry,
+    channelName: channel.name,
+    closedBy: `<@${interaction.user.id}>`,
+    closeReason: 'Closed manually',
+    reopenId: channel.id,
+    transcript,
+  });
+  db.markTicketClosed(interaction.channelId, 'closed manually', channel.name);
   try {
     await interaction.followUp({
       content: `✅ Transcript ready. This channel will be **deleted in 5 seconds**.`,
@@ -364,9 +432,88 @@ async function handleCreditModal(interaction) {
 
 /* --------------------------------------------------- interaction router */
 
+/** 🔓 Reopen a closed (auto-deleted / manually closed) ticket from a log. */
+async function reopenTicket(interaction, oldChannelId) {
+  const entry = db.getTicket(oldChannelId);
+  if (!entry || !entry.closedAt) {
+    return respond(interaction, {
+      embeds: [errorEmbed('Tickets', 'Cannot Reopen', 'This ticket can no longer be reopened.')],
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+  const guild = interaction.guild;
+  if (!guild) {
+    return respond(interaction, {
+      embeds: [errorEmbed('Tickets', 'Server Only', 'Reopen only works from the server logs channel.')],
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+
+  const creatorId = entry.creatorId;
+  let username = 'member';
+  try {
+    const u = await interaction.client.users.fetch(creatorId);
+    username = sanitizeName(u.username);
+  } catch { /* keep fallback */ }
+
+  const serial = (entry.meta && entry.meta.serial) || 'NX-REOPEN';
+  const name = String(entry.name || `ticket-${serial}-${username}`).slice(0, 100);
+
+  let channel;
+  try {
+    channel = await createTicketChannel(guild, {
+      name,
+      userId: creatorId,
+      type: entry.type || 'support',
+      meta: { ...(entry.meta || {}), reopenedAt: Date.now() },
+    });
+  } catch (err) {
+    logger.error('Ticket reopen failed', err);
+    return respond(interaction, {
+      embeds: [errorEmbed('Tickets', 'Reopen Failed', 'Could not recreate the ticket channel.')],
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+  db.removeTicket(oldChannelId);
+
+  const embed = baseEmbed('Tickets')
+    .setColor(colors.gold)
+    .setTitle(`${EMOJIS.ticket} 🔓 REOPENED TICKET · ${serial}`)
+    .setDescription(
+      `${DIVIDER}\n${EMOJIS.tick} Hey <@${creatorId}> — this ticket was **reopened**.\n${EMOJIS.standard} **Reason:** ${(entry.meta && entry.meta.reason) || 'No reason provided'}\n${DIVIDER}\n${EMOJIS.shine} Hit **Close Ticket** when you're done — the transcript lands in the logs **and** your DMs.`
+    );
+  try {
+    await channel.send(
+      boxify({
+        content: `<@${creatorId}>`,
+        embeds: [embed],
+        components: [closeRow()],
+        allowedMentions: { parse: ['users'] },
+      })
+    );
+  } catch (err) {
+    logger.warn(`Reopen welcome failed: ${err.message}`);
+  }
+
+  const autoMs = Number(entry.meta && entry.meta.autoDelete) || 0;
+  if (autoMs) {
+    try {
+      const when = new Date(Date.now() + autoMs).toLocaleString('en-GB', { hour12: false });
+      await channel.setTopic(`⏳ auto-delete: ${when}`);
+    } catch { /* ignore */ }
+  }
+
+  logger.info(`Ticket ${serial} reopened → #${channel.name} by ${interaction.user.id}`);
+  return respond(interaction, {
+    embeds: [successEmbed('Tickets', 'Reopened', `${quote(`Ticket is back: <#${channel.id}>`)}`)],
+    flags: MessageFlags.Ephemeral,
+  });
+}
+
 async function handleButton(interaction) {
   const action = interaction.customId.split(':')[1];
   if (action === 'open') return require('../commands/Utility/ticket').openFromButton(interaction);
+  if (action === 'reopen') return reopenTicket(interaction, interaction.customId.split(':')[2]);
   if (action === 'close') return closeFlow(interaction);
   if (action === 'credit') return askCreditAmount(interaction);
   throw new Error(`Unknown ticket action: ${action}`);
