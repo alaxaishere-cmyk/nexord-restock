@@ -11,6 +11,7 @@
 const {
   SlashCommandBuilder,
   PermissionFlagsBits,
+  ChannelType,
   MessageFlags,
   ActionRowBuilder,
   ButtonBuilder,
@@ -76,6 +77,14 @@ module.exports = {
         .addStringOption((o) =>
           o.setName('timer').setDescription('Idle timeout before auto-delete').setChoices(TIMER_CHOICES).setRequired(true)
         )
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('logs')
+        .setDescription('Set the ticket logs channel (transcripts + reopen)')
+        .addChannelOption((o) =>
+          o.setName('channel').setDescription('Logs channel (default: here)').addChannelTypes(ChannelType.GuildText)
+        )
     ),
 
   async execute(interaction) {
@@ -107,6 +116,29 @@ module.exports = {
         flags: MessageFlags.Ephemeral,
       });
     }
+    if (sub === 'logs') {
+      if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages)) {
+        return respond(interaction, {
+          embeds: [errorEmbed('Tickets', 'Missing Permission', 'You need **Manage Messages** to set the logs channel.')],
+          flags: MessageFlags.Ephemeral,
+        });
+      }
+      const logChannel = interaction.options.getChannel('channel') || interaction.channel;
+      db.config.update((cfg) => {
+        cfg.ticketLogChannel = logChannel.id;
+        return cfg;
+      });
+      return respond(interaction, {
+        embeds: [
+          successEmbed(
+            'Tickets',
+            'Logs Channel Set',
+            `Ticket logs will post in <#${logChannel.id}> — transcripts, close info & the 🔓 Reopen button.`
+          ),
+        ],
+        flags: MessageFlags.Ephemeral,
+      });
+    }
     const reason = interaction.options.getString('reason') || 'No reason provided';
     const autoMs = TIMER_MS[interaction.options.getString('auto-delete') || 'off'] ?? 0;
     await respond(interaction, loadingPayload('Opening your private ticket…'));
@@ -126,6 +158,26 @@ module.exports = {
       }
       await message.channel.send(ticketPanelPayload());
       return respond(message, { embeds: [successEmbed('Tickets', 'Panel Posted', 'Support panel is live below.')] });
+    }
+    if (sub === 'logs') {
+      if (!message.member?.permissions?.has(PermissionFlagsBits.ManageMessages)) {
+        return respond(message, {
+          embeds: [errorEmbed('Tickets', 'Missing Permission', 'You need **Manage Messages** to set the logs channel.')],
+        });
+      }
+      db.config.update((cfg) => {
+        cfg.ticketLogChannel = message.channel.id;
+        return cfg;
+      });
+      return respond(message, {
+        embeds: [
+          successEmbed(
+            'Tickets',
+            'Logs Channel Set',
+            `Ticket logs will post in <#${message.channel.id}> — transcripts, close info & the 🔓 Reopen button.`
+          ),
+        ],
+      });
     }
     const reason = args.join(' ') || 'No reason provided';
     return openTicket(message.author, message.guild, message.channel, reason, (p) => respond(message, p));
