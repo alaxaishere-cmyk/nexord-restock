@@ -159,7 +159,20 @@ function markTicketClosed(channelId, reason, name) {
     if (t) {
       t.closedAt = Date.now();
       t.closedReason = reason || 'closed';
+      t.archived = true;
       if (name) t.name = name;
+    }
+    return t || null;
+  });
+}
+
+function markTicketOpen(channelId) {
+  return tickets.update((doc) => {
+    const t = doc.tickets[channelId];
+    if (t) {
+      delete t.closedAt;
+      delete t.closedReason;
+      delete t.archived;
     }
     return t || null;
   });
@@ -184,4 +197,5 @@ module.exports = {
   getTicket,
   removeTicket,
   markTicketClosed,
+  markTicketOpen,
 };
