@@ -217,6 +217,48 @@ async function postTicketLog(guild, opts) {
   }
 }
 
+/**
+ * Archive instead of hard-delete: lock the channel for everyone and rename it
+ * out of the sweep filter — previous messages stay so reopen can restore them.
+ */
+async function archiveTicketChannel(channel, creatorId, reason) {
+  const originalName = channel.name;
+  db.markTicketClosed(channel.id, reason, originalName);
+  const guild = channel.guild;
+  const cfg = db.config.load();
+
+  try {
+    await channel.setTopic(null);
+  } catch { /* ignore */ }
+
+  try {
+    const overwrites = [
+      { id: guild.id, deny: [PermissionFlagsBits.ViewChannel] },
+      {
+        id: creatorId,
+        deny: [
+          PermissionFlagsBits.ViewChannel,
+          PermissionFlagsBits.SendMessages,
+          PermissionFlagsBits.ReadMessageHistory,
+        ],
+      },
+    ];
+    if (cfg.staffRole) overwrites.push({ id: cfg.staffRole, deny: [PermissionFlagsBits.ViewChannel] });
+    await channel.permissionOverwrites.set(overwrites);
+  } catch (err) {
+    logger.warn(`Archive lock failed for #${originalName}: ${err.message}`);
+  }
+
+  try {
+    await channel.setName(`🗄️-closed-${originalName}`.slice(0, 100));
+  } catch (err) {
+    logger.warn(`Archive rename failed: ${err.message}`);
+  }
+
+  activity.delete(channel.id);
+  logger.info(`Archived #${originalName} (${reason})`);
+}
+
 async function closeTicketChannel(channel, reason) {
   const entry = db.getTicket(channel.id);
   const creatorId = entry?.creatorId;
@@ -248,10 +290,7 @@ async function closeTicketChannel(channel, reason) {
     reopenId: channel.id,
     transcript,
   });
-  db.markTicketClosed(channel.id, reason, channel.name);
-  activity.delete(channel.id);
-  await channel.delete(`Nexord ${reason}`);
-  logger.info(`Auto-deleted #${channel.name} (${reason})`);
+  await archiveTicketChannel(channel, creatorId, reason);
 }
 
 /**
@@ -349,21 +388,13 @@ async function closeFlow(interaction) {
     reopenId: channel.id,
     transcript,
   });
-  db.markTicketClosed(interaction.channelId, 'closed manually', channel.name);
+  await archiveTicketChannel(channel, creatorId, 'closed manually');
   try {
     await interaction.followUp({
-      content: `✅ Transcript ready. This channel will be **deleted in 5 seconds**.`,
+      content: `✅ Transcript ready. This ticket is now **archived** — reopen it from the logs anytime.`,
       flags: MessageFlags.Ephemeral,
     });
   } catch { /* ignore */ }
-
-  setTimeout(async () => {
-    try {
-      await channel.delete('Nexord ticket closed');
-    } catch (err) {
-      logger.error(`Failed to delete ticket channel ${channel.id}`, err);
-    }
-  }, 5000);
 }
 
 /* -------------------------------------------- deposit credit (admin) */
@@ -432,6 +463,28 @@ async function handleCreditModal(interaction) {
 
 /* --------------------------------------------------- interaction router */
 
+/** Shared 🔓 REOPENED welcome box (restore + fresh-create paths). */
+async function sendReopenWelcome(channel, creatorId, serial, reason) {
+  const embed = baseEmbed('Tickets')
+    .setColor(colors.gold)
+    .setTitle(`${EMOJIS.ticket} 🔓 REOPENED TICKET · ${serial}`)
+    .setDescription(
+      `${DIVIDER}\n${EMOJIS.tick} Hey <@${creatorId}> — this ticket was **reopened**.\n${EMOJIS.standard} **Reason:** ${reason}\n${DIVIDER}\n${EMOJIS.shine} Hit **Close Ticket** when you're done — the transcript lands in the logs **and** your DMs.`
+    );
+  try {
+    await channel.send(
+      boxify({
+        content: `<@${creatorId}>`,
+        embeds: [embed],
+        components: [closeRow()],
+        allowedMentions: { parse: ['users'] },
+      })
+    );
+  } catch (err) {
+    logger.warn(`Reopen welcome failed: ${err.message}`);
+  }
+}
+
 /** 🔓 Reopen a closed (auto-deleted / manually closed) ticket from a log. */
 async function reopenTicket(interaction, oldChannelId) {
   const entry = db.getTicket(oldChannelId);
@@ -450,6 +503,50 @@ async function reopenTicket(interaction, oldChannelId) {
   }
 
   const creatorId = entry.creatorId;
+
+  // --- RESTORE: archived channel still exists → previous messages intact ---
+  const existing = guild.channels.cache.get(oldChannelId);
+  if (entry.archived && existing && typeof existing.permissionOverwrites?.set === 'function') {
+    const channel = existing;
+    const autoMs = Number(entry.meta && entry.meta.autoDelete) || 0;
+    try {
+      if (entry.name) await channel.setName(String(entry.name).slice(0, 100));
+      await channel.permissionOverwrites.set(permissionOverwrites(guild, creatorId));
+      await channel.setTopic(
+        autoMs
+          ? `⏳ auto-delete: ${new Date(Date.now() + autoMs).toLocaleString('en-GB', { hour12: false })}`
+          : null
+      );
+    } catch (err) {
+      logger.error('Ticket restore failed', err);
+      return respond(interaction, {
+        embeds: [errorEmbed('Tickets', 'Reopen Failed', 'Could not restore the archived channel.')],
+        flags: MessageFlags.Ephemeral,
+      });
+    }
+    db.markTicketOpen(oldChannelId);
+    activity.set(channel.id, Date.now());
+    const serial = (entry.meta && entry.meta.serial) || 'NX-REOPEN';
+    await sendReopenWelcome(
+      channel,
+      creatorId,
+      serial,
+      (entry.meta && entry.meta.reason) || 'No reason provided'
+    );
+    logger.info(`Ticket ${serial} restored → #${channel.name} by ${interaction.user.id}`);
+    return respond(interaction, {
+      embeds: [
+        successEmbed(
+          'Tickets',
+          'Reopened',
+          `${quote(`Previous messages preserved — ticket is back: <#${channel.id}>`)}`
+        ),
+      ],
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+
+  // --- FALLBACK: channel was hard-deleted (old entries) → fresh channel ---
   let username = 'member';
   try {
     const u = await interaction.client.users.fetch(creatorId);
@@ -476,24 +573,12 @@ async function reopenTicket(interaction, oldChannelId) {
   }
   db.removeTicket(oldChannelId);
 
-  const embed = baseEmbed('Tickets')
-    .setColor(colors.gold)
-    .setTitle(`${EMOJIS.ticket} 🔓 REOPENED TICKET · ${serial}`)
-    .setDescription(
-      `${DIVIDER}\n${EMOJIS.tick} Hey <@${creatorId}> — this ticket was **reopened**.\n${EMOJIS.standard} **Reason:** ${(entry.meta && entry.meta.reason) || 'No reason provided'}\n${DIVIDER}\n${EMOJIS.shine} Hit **Close Ticket** when you're done — the transcript lands in the logs **and** your DMs.`
-    );
-  try {
-    await channel.send(
-      boxify({
-        content: `<@${creatorId}>`,
-        embeds: [embed],
-        components: [closeRow()],
-        allowedMentions: { parse: ['users'] },
-      })
-    );
-  } catch (err) {
-    logger.warn(`Reopen welcome failed: ${err.message}`);
-  }
+  await sendReopenWelcome(
+    channel,
+    creatorId,
+    serial,
+    (entry.meta && entry.meta.reason) || 'No reason provided'
+  );
 
   const autoMs = Number(entry.meta && entry.meta.autoDelete) || 0;
   if (autoMs) {
