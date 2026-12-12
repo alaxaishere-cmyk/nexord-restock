@@ -18,6 +18,8 @@ const { respond, box, boxify } = require('./box');
 
 const db = require('./database');
 const { buildTranscript } = require('./transcripts');
+const fs = require('fs');
+const path = require('path');
 const { baseEmbed, errorEmbed, successEmbed, colors, DIVIDER, quote } = require('./embeds');
 const { EMOJIS } = require('./emojis');
 const logger = require('./logger');
@@ -217,51 +219,106 @@ async function postTicketLog(guild, opts) {
   }
 }
 
-/**
- * Archive instead of hard-delete: lock the channel for everyone and rename it
- * out of the sweep filter — previous messages stay so reopen can restore them.
- */
-async function archiveTicketChannel(channel, creatorId, reason) {
-  const originalName = channel.name;
-  db.markTicketClosed(channel.id, reason, originalName);
-  const guild = channel.guild;
-  const cfg = db.config.load();
+function historyFile(channelId) {
+  return path.join(__dirname, '..', 'data', `ticket-history-${channelId}.json`);
+}
 
+/** Snapshot the conversation BEFORE the channel is deleted (reopen replays it). */
+async function captureHistory(channel) {
   try {
-    await channel.setTopic(null);
-  } catch { /* ignore */ }
-
-  try {
-    const overwrites = [
-      { id: guild.id, deny: [PermissionFlagsBits.ViewChannel] },
-      {
-        id: creatorId,
-        deny: [
-          PermissionFlagsBits.ViewChannel,
-          PermissionFlagsBits.SendMessages,
-          PermissionFlagsBits.ReadMessageHistory,
-        ],
-      },
-    ];
-    if (cfg.staffRole) overwrites.push({ id: cfg.staffRole, deny: [PermissionFlagsBits.ViewChannel] });
-    await channel.permissionOverwrites.set(overwrites);
+    let out = [];
+    let before;
+    for (let page = 0; page < 10; page++) {
+      const batch = await channel.messages.fetch(before ? { limit: 100, before } : { limit: 100 });
+      if (!batch || batch.size === 0) break;
+      const arr = [...batch.values()]
+        .sort((a, b) => (a.id < b.id ? -1 : 1))
+        .map((m) => ({
+          authorId: m.author.id,
+          authorName: m.author.username || m.author.tag || 'Member',
+          authorAvatar: typeof m.author.displayAvatarURL === 'function' ? m.author.displayAvatarURL() : null,
+          content: m.content || '',
+          timestamp: m.createdTimestamp,
+          attachments: [...m.attachments.values()].map((a) => ({ url: a.url, name: a.name })),
+          embeds: m.embeds.map((e) => (e && typeof e.toJSON === 'function' ? e.toJSON() : null)).filter(Boolean),
+        }));
+      out = arr.concat(out);
+      if (batch.size < 100) break;
+      const ids = [...batch.keys()].sort();
+      before = ids[0];
+    }
+    fs.writeFileSync(historyFile(channel.id), JSON.stringify(out));
+    logger.info(`Captured ${out.length} messages of #${channel.name} for reopen`);
   } catch (err) {
-    logger.warn(`Archive lock failed for #${originalName}: ${err.message}`);
+    logger.warn(`History capture failed for #${channel.name}: ${err.message}`);
+  }
+}
+
+/** Re-post captured messages (oldest → newest) through a temp webhook. */
+async function replayHistory(channel, file) {
+  let history;
+  try {
+    history = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return 0;
+  }
+  if (!Array.isArray(history) || history.length === 0) return 0;
+
+  let webhook;
+  try {
+    webhook = await channel.createWebhook({ name: 'Nexord Ticket History' });
+  } catch (err) {
+    logger.warn(`Replay webhook failed: ${err.message}`);
+    return 0;
   }
 
+  let count = 0;
   try {
-    await channel.setName(`🗄️-closed-${originalName}`.slice(0, 100));
-  } catch (err) {
-    logger.warn(`Archive rename failed: ${err.message}`);
+    for (const m of history) {
+      const meta = {
+        username: String(m.authorName || 'Member').slice(0, 80),
+        avatarURL: m.authorAvatar || undefined,
+        allowedMentions: { parse: [] },
+      };
+      const embeds = Array.isArray(m.embeds) ? m.embeds.slice(0, 10) : [];
+      const content = m.content ? String(m.content).slice(0, 2000) : null;
+      if (content || embeds.length) {
+        try {
+          await webhook.send({ ...meta, content: content || undefined, embeds: embeds.length ? embeds : undefined });
+          count += 1;
+        } catch (err) {
+          logger.warn(`Replay message failed: ${err.message}`);
+        }
+      }
+      const atts = Array.isArray(m.attachments)
+        ? m.attachments.filter((a) => a && a.url).slice(0, 10)
+        : [];
+      if (atts.length) {
+        try {
+          await webhook.send({
+            ...meta,
+            files: atts.map((a) => ({ attachment: a.url, name: a.name || 'attachment' })),
+          });
+          count += 1;
+        } catch (err) {
+          logger.warn(`Replay attachment failed: ${err.message}`);
+        }
+      }
+    }
+  } finally {
+    try {
+      await webhook.delete();
+    } catch { /* ignore */ }
   }
-
-  activity.delete(channel.id);
-  logger.info(`Archived #${originalName} (${reason})`);
+  logger.info(`Replayed ${count} messages into #${channel.name}`);
+  return count;
 }
 
 async function closeTicketChannel(channel, reason) {
   const entry = db.getTicket(channel.id);
   const creatorId = entry?.creatorId;
+
+  await captureHistory(channel);
 
   let transcript;
   try {
@@ -290,7 +347,10 @@ async function closeTicketChannel(channel, reason) {
     reopenId: channel.id,
     transcript,
   });
-  await archiveTicketChannel(channel, creatorId, reason);
+  db.markTicketClosed(channel.id, reason, channel.name);
+  activity.delete(channel.id);
+  await channel.delete(`Nexord ${reason}`);
+  logger.info(`Auto-deleted #${channel.name} (${reason})`);
 }
 
 /**
@@ -348,6 +408,9 @@ async function closeFlow(interaction) {
 
   const channel = interaction.channel;
 
+  // Snapshot the conversation BEFORE close (reopen replays it)
+  await captureHistory(channel);
+
   // 1) Generate transcript
   let transcript;
   try {
@@ -388,13 +451,18 @@ async function closeFlow(interaction) {
     reopenId: channel.id,
     transcript,
   });
-  await archiveTicketChannel(channel, creatorId, 'closed manually');
+  db.markTicketClosed(interaction.channelId, 'closed manually', channel.name);
   try {
     await interaction.followUp({
-      content: `✅ Transcript ready. This ticket is now **archived** — reopen it from the logs anytime.`,
+      content: `✅ Transcript ready. This channel is deleting now — reopen it from the logs anytime.`,
       flags: MessageFlags.Ephemeral,
     });
   } catch { /* ignore */ }
+  try {
+    await channel.delete('Nexord ticket closed');
+  } catch (err) {
+    logger.error(`Failed to delete ticket channel ${channel.id}`, err);
+  }
 }
 
 /* -------------------------------------------- deposit credit (admin) */
@@ -525,6 +593,7 @@ async function reopenTicket(interaction, oldChannelId) {
       });
     }
     db.markTicketOpen(oldChannelId);
+    try { fs.unlinkSync(historyFile(oldChannelId)); } catch { /* ignore */ }
     activity.set(channel.id, Date.now());
     const serial = (entry.meta && entry.meta.serial) || 'NX-REOPEN';
     await sendReopenWelcome(
@@ -573,6 +642,14 @@ async function reopenTicket(interaction, oldChannelId) {
   }
   db.removeTicket(oldChannelId);
 
+  // Replay the conversation captured at close so the old chat comes back
+  let restored = 0;
+  const hp = historyFile(oldChannelId);
+  if (fs.existsSync(hp)) {
+    restored = await replayHistory(channel, hp);
+    try { fs.unlinkSync(hp); } catch { /* ignore */ }
+  }
+
   await sendReopenWelcome(
     channel,
     creatorId,
@@ -590,7 +667,17 @@ async function reopenTicket(interaction, oldChannelId) {
 
   logger.info(`Ticket ${serial} reopened → #${channel.name} by ${interaction.user.id}`);
   return respond(interaction, {
-    embeds: [successEmbed('Tickets', 'Reopened', `${quote(`Ticket is back: <#${channel.id}>`)}`)],
+    embeds: [
+      successEmbed(
+        'Tickets',
+        'Reopened',
+        `${quote(
+          restored > 0
+            ? `${restored} previous messages restored — ticket is back: <#${channel.id}>`
+            : `Ticket is back: <#${channel.id}>`
+        )}`
+      ),
+    ],
     flags: MessageFlags.Ephemeral,
   });
 }
