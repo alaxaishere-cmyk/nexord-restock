@@ -23,7 +23,7 @@ module.exports = {
         return;
       }
 
-      await ch.send(welcomePayload(member));
+      await ch.send(welcomePayload(member, cfg));
     } catch (err) {
       logger.warn(`Welcome post failed: ${err.message}`);
     }
