@@ -91,16 +91,50 @@ function parseColor(value) {
   return null;
 }
 
-function buildEmbed(data) {
+/**
+ * Resolve `:name:` shortcodes -> real emojis so server/bot custom emojis typed
+ * in modals actually render in the embed. Existing <a?:name:id> tags are
+ * protected from double-wrapping; unknown shortcodes pass through untouched.
+ */
+function resolveEmojis(text, guild) {
+  if (!text || typeof text !== 'string') return text;
+  const protectedTags = [];
+  let out = text.replace(/<a?:[a-z0-9_]+:\d+>/gi, (m) => {
+    protectedTags.push(m);
+    return '\u0000' + (protectedTags.length - 1) + '\u0000';
+  });
+  out = out.replace(/:([a-z0-9_]+):/gi, (match, name) => {
+    const lower = name.toLowerCase();
+    // 1) the server's own custom emojis ("server ke emojis")
+    const found =
+      guild && guild.emojis && guild.emojis.cache
+        ? guild.emojis.cache.find((e) => e && e.name && e.name.toLowerCase() === lower)
+        : null;
+    if (found) return '<' + (found.animated ? 'a' : '') + ':' + found.name + ':' + found.id + '>';
+    // 2) the bot's curated emoji map (custom tags or unicode fallbacks)
+    const mapped = EMOJIS[lower];
+    if (mapped) return String(mapped);
+    return match;
+  });
+  out = out.replace(/\u0000(\d+)\u0000/g, (_, i) => protectedTags[Number(i)]);
+  return out;
+}
+
+function buildEmbed(data, guild) {
+  const resolved = (v) => resolveEmojis(String(v == null ? '' : v), guild);
   const embed = new EmbedBuilder().setColor(parseColor(data.color) ?? colors.gold);
-  if (data.title) embed.setTitle(data.title.slice(0, 256));
-  if (data.description) embed.setDescription(data.description.slice(0, 4096));
+  if (data.title) embed.setTitle(resolved(data.title).slice(0, 256));
+  if (data.description) embed.setDescription(resolved(data.description).slice(0, 4096));
   if (data.image && /^https?:\/\//i.test(data.image)) embed.setImage(data.image);
   if (data.thumbnail && /^https?:\/\//i.test(data.thumbnail)) embed.setThumbnail(data.thumbnail);
-  if (data.footer) embed.setFooter({ text: data.footer.slice(0, 2048) });
+  if (data.footer) embed.setFooter({ text: resolved(data.footer).slice(0, 2048) });
   if (data.timestamp) embed.setTimestamp();
   for (const f of data.fields.slice(0, 25)) {
-    embed.addFields({ name: f.name.slice(0, 256), value: f.value.slice(0, 1024), inline: Boolean(f.inline) });
+    embed.addFields({
+      name: resolved(f.name).slice(0, 256),
+      value: resolved(f.value).slice(0, 1024),
+      inline: Boolean(f.inline),
+    });
   }
   return embed;
 }
@@ -174,7 +208,7 @@ function welcomeEmbed(type) {
         `${EMOJIS.tick} Use the buttons below to add fields.\n` +
         `${DIVIDER}\n` +
         `${EMOJIS.gems} **Title · Description · Color · Image · Thumbnail · Footer · Buttons · JSON**\n` +
-        `${EMOJIS.caution} Visible **only to you** until you press **Save** (10 minute session).`
+        `${EMOJIS.caution} Visible **only to you** until you press **Save** (10 minute session).\n**Emojis:** type :name: for server/bot emojis — or just 😀`
     );
 }
 
@@ -199,8 +233,8 @@ async function open(interaction, type) {
 /* ------------------------------------------------------------- modals */
 
 const FIELD_META = {
-  title: { label: 'Embed Title', placeholder: 'e.g. 🔥 Flash Sale', short: true, max: 256 },
-  description: { label: 'Embed Description', placeholder: 'Main body text…', short: false, max: 4096 },
+  title: { label: 'Embed Title', placeholder: 'e.g. 🔥 Flash Sale — emojis: :gift:', short: true, max: 256 },
+  description: { label: 'Embed Description', placeholder: 'Text… — server emojis: :name: (or just 😀)', short: false, max: 4096 },
   color: { label: 'Embed Color (hex)', placeholder: 'e.g. #f1c40f', short: true, max: 7 },
   image: { label: 'Image URL', placeholder: 'https://…', short: true, max: 512 },
   thumbnail: { label: 'Thumbnail URL', placeholder: 'https://…', short: true, max: 512 },
@@ -334,7 +368,7 @@ async function handleButton(interaction) {
         flags: MessageFlags.Ephemeral,
       });
     }
-    const outgoing = { embeds: [buildEmbed(session.data)] };
+    const outgoing = { embeds: [buildEmbed(session.data, interaction.guild)] };
     if (session.data.buttons && session.data.buttons.length) {
       outgoing.components = buildLinkRows(session.data.buttons);
     }
