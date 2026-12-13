@@ -245,7 +245,7 @@ async function buildHome(state, guild) {
   const s = catalogueStats(products);
 
   const b = box('Store')
-    .heading('👑 Nexord | Store Directory')
+    .heading('👑 Nexcord | Store Directory')
     .rule()
     .image(PRODUCTS_BANNER)
     .rule()
@@ -316,7 +316,7 @@ async function buildList(state, guild) {
   const guide = `→ Viewing ${viewLabel} • \`${list.length}\` items • Page **${state.page + 1}/${pageCount}** *(returns to Home after 1h idle)*`;
 
   const b = box('Store')
-    .heading('👑 Nexord | Store Directory')
+    .heading('👑 Nexcord | Store Directory')
     .rule()
     .image(PRODUCTS_BANNER)
     .rule()
@@ -389,7 +389,7 @@ function buildPublicPanel() {
     .addOptions(options);
 
   return box('Catalog')
-    .heading('👑 Nexord - Products')
+    .heading('👑 Nexcord - Products')
     .rule()
     .image(PRODUCTS_BANNER)
     .rule()

@@ -100,7 +100,7 @@ async function notifyRestock(guild, product, amountAdded) {
       DEFAULT_CATEGORY;
 
     const embed = baseEmbed('Restock')
-      .setTitle('🛡️ Nexord · LIVE RESTOCK ALERT')
+      .setTitle('🛡️ Nexcord · LIVE RESTOCK ALERT')
       .setDescription(
         `⚡ **${product.name}** Restocked!\n\n` +
           `📦 Added: \`+${amountAdded} fresh units\`\n` +

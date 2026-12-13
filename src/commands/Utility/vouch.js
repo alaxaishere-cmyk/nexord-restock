@@ -34,7 +34,7 @@ function writeVouches(list) {
 /** Premium public vouch container with live counter. */
 function vouchPayload(note, user, total) {
   return box('Vouches')
-    .heading(`${EMOJIS.tick} Nexord - Vouches`)
+    .heading(`${EMOJIS.tick} Nexcord - Vouches`)
     .rule()
     .quote(note || 'Trusted — instant delivery!')
     .rule()

@@ -25,7 +25,7 @@ const cooldown = new Map();
 /** Premium DM container with a link back to the ticket. */
 function callPayload(guildId, channelId) {
   return box('Tickets')
-    .heading(`${EMOJIS.ticket} Nexord - Ticket Call`)
+    .heading(`${EMOJIS.ticket} Nexcord - Ticket Call`)
     .rule()
     .quote('Staff needs you in your ticket!')
     .rule()

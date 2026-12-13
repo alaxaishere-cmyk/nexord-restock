@@ -25,11 +25,11 @@ const colors = {
 const DIVIDER = '━━━━━━━━━━━━━━━━━━━━';
 const BULLET = '▸';
 
-/** Base embed: gold accent + "Nexord Digital • [System]" footer. */
+/** Base embed: gold accent + "Nexcord • [System]" footer. */
 function baseEmbed(system = 'System') {
   return new EmbedBuilder()
     .setColor(colors.gold)
-    .setFooter({ text: `Nexord Digital • ${system}` })
+    .setFooter({ text: `Nexcord • ${system}` })
     .setTimestamp();
 }
 

@@ -21,7 +21,7 @@ module.exports = {
         baseEmbed('System')
           .setColor(colors.success)
           .setTitle(`${EMOJIS.boost} PONG!`)
-          .setDescription(`${DIVIDER}\n${EMOJIS.tick} Nexord Digital is online and healthy.`)
+          .setDescription(`${DIVIDER}\n${EMOJIS.tick} Nexcord is online and healthy.`)
           .addFields(
             { name: `${EMOJIS.gems2} Latency`, value: `\`${roundtrip}ms\``, inline: true },
             { name: `${EMOJIS.shine} WebSocket`, value: `\`${Math.round(interaction.client.ws.ping)}ms\``, inline: true },
@@ -41,7 +41,7 @@ module.exports = {
         baseEmbed('System')
           .setColor(colors.success)
           .setTitle(`${EMOJIS.boost} PONG!`)
-          .setDescription(`${DIVIDER}\n${EMOJIS.tick} Nexord Digital is online and healthy.`)
+          .setDescription(`${DIVIDER}\n${EMOJIS.tick} Nexcord is online and healthy.`)
           .addFields(
             { name: `${EMOJIS.gems2} Latency`, value: `\`${Date.now() - start}ms\``, inline: true },
             { name: `${EMOJIS.shine} WebSocket`, value: `\`${Math.round(message.client.ws.ping)}ms\``, inline: true },

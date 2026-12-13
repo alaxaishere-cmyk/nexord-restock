@@ -128,12 +128,24 @@ module.exports = {
         cfg.ticketLogChannel = logChannel.id;
         return cfg;
       });
+      let testOk = true;
+      try {
+        await logChannel.send(
+          boxify({
+            embeds: [successEmbed('Tickets', 'Logs Configured', 'Transcripts, close info & the 🔓 Reopen button will arrive here.')],
+          })
+        );
+      } catch {
+        testOk = false;
+      }
       return respond(interaction, {
         embeds: [
           successEmbed(
             'Tickets',
             'Logs Channel Set',
-            `Ticket logs will post in <#${logChannel.id}> — transcripts, close info & the 🔓 Reopen button.`
+            testOk
+              ? `Ticket logs will post in <#${logChannel.id}> — ✅ test message posted above.`
+              : `Saved <#${logChannel.id}>, but I **couldn't post there** — give the bot **View, Send Messages, Embed Links & Attach Files** in that channel.`
           ),
         ],
         flags: MessageFlags.Ephemeral,
@@ -169,12 +181,24 @@ module.exports = {
         cfg.ticketLogChannel = message.channel.id;
         return cfg;
       });
+      let testOk = true;
+      try {
+        await message.channel.send(
+          boxify({
+            embeds: [successEmbed('Tickets', 'Logs Configured', 'Transcripts, close info & the 🔓 Reopen button will arrive here.')],
+          })
+        );
+      } catch {
+        testOk = false;
+      }
       return respond(message, {
         embeds: [
           successEmbed(
             'Tickets',
             'Logs Channel Set',
-            `Ticket logs will post in <#${message.channel.id}> — transcripts, close info & the 🔓 Reopen button.`
+            testOk
+              ? `Ticket logs will post in <#${message.channel.id}> — ✅ test message posted above.`
+              : `Saved, but I **couldn't post here** — check my **View/Send/Embed/Attach** permissions.`
           ),
         ],
       });
@@ -195,7 +219,7 @@ module.exports = {
 /** PUBLIC container panel — reference layout, seen by everyone. */
 function ticketPanelPayload() {
   return box('Tickets')
-    .heading(`${EMOJIS.ticket} Nexord - Support`)
+    .heading(`${EMOJIS.ticket} Nexcord - Support`)
     .rule()
     .quote('Need a hand? Open a **private ticket** — staff will be with you shortly.')
     .rule()
