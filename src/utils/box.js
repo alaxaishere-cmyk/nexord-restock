@@ -42,11 +42,14 @@ function ruleSep() {
   return new SeparatorBuilder();
 }
 
-/** Media gallery item referencing a message attachment. */
+/** Media gallery item — local assets use attachment://, external URLs pass as-is. */
 function mediaGallery(fileName) {
-  const file = String(fileName).replace(/^attachment:\/\//, '');
+  const raw = String(fileName);
+  const url = /^https?:\/\//i.test(raw)
+    ? raw
+    : `attachment://${raw.replace(/^attachment:\/\//, '')}`;
   return new MediaGalleryBuilder({
-    items: [{ media: { url: `attachment://${file}` } }],
+    items: [{ media: { url } }],
   });
 }
 
