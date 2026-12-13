@@ -19,6 +19,10 @@ module.exports = {
       // Any message inside a ticket channel resets the idle auto-delete timer.
       require('../utils/ticketManager').touchTicket(message.channel);
 
+      // Embed builder chat input: while a field is pending, the user's next
+      // message in that channel becomes the value (image-46 flow).
+      if (await require('../panels/builderPanel').handleChatInput(message)) return;
+
       const configured = process.env.PREFIX || '!';
       const prefix = message.content.startsWith(configured)
         ? configured
