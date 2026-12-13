@@ -19,7 +19,7 @@ const DATE = () => new Date().toISOString().slice(0, 10);
 function reviewPayload(rating, comment, user) {
   const stars = '★'.repeat(rating) + '☆'.repeat(5 - rating);
   return box('Reviews')
-    .heading(`${EMOJIS.shine} Nexord - Reviews`)
+    .heading(`${EMOJIS.shine} Nexcord - Reviews`)
     .rule()
     .text(`${stars}  **${rating}/5**`)
     .rule()

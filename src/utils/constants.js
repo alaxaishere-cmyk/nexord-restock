@@ -1,6 +1,6 @@
 'use strict';
 
-/** Shared static content for Nexord Digital. */
+/** Shared static content for Nexcord. */
 
 const { EMOJIS } = require('./emojis');
 
@@ -10,7 +10,7 @@ const TERMS = [
   `${EMOJIS.ticket} Keep your **Order Serial** safe — it identifies your ticket.`,
   `${EMOJIS.gems} Pay only through the UPI ID / LTC address shown inside your ticket.`,
   `${EMOJIS.gift} Send a **payment screenshot** inside your ticket to confirm payment.`,
-  `${EMOJIS.caution} Chargebacks or fraud = **permanent ban** from Nexord Digital.`,
+  `${EMOJIS.caution} Chargebacks or fraud = **permanent ban** from Nexcord.`,
 ].join('\n');
 
 /** Fallback local banners when a product has no custom image URL. */

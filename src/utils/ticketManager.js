@@ -55,7 +55,7 @@ async function ensureTicketCategory(guild) {
     if (existing && existing.type === ChannelType.GuildCategory) return existing;
   }
   const created = await guild.channels.create({
-    name: '🎫 Nexord Tickets',
+    name: '🎫 Nexcord Tickets',
     type: ChannelType.GuildCategory,
   });
   db.config.update((c) => {
@@ -104,7 +104,7 @@ async function createTicketChannel(guild, { name, userId, type, meta = {} }) {
     type: ChannelType.GuildText,
     parent: category.id,
     permissionOverwrites: permissionOverwrites(guild, userId),
-    reason: `Nexord ticket (${type}) for ${userId}`,
+    reason: `Nexcord ticket (${type}) for ${userId}`,
   });
   db.addTicket(channel.id, { creatorId: userId, type, meta });
   return channel;
@@ -186,17 +186,24 @@ function reopenRow(channelId) {
 }
 
 /** Premium log container: close info + transcript + reopen button. */
-function ticketLogPayload({ entry, channelName, closedBy, closeReason, reopenId, transcript }) {
+function ticketLogPayload({ entry, channelName, closedBy, closeReason, reopenId, transcript, closedAt }) {
+  const created = entry && entry.createdAt;
+  const end = closedAt || (entry && entry.closedAt) || Date.now();
+  const timeLines = [
+    created ? `📅 **Created:** <t:${Math.floor(created / 1000)}:F>` : null,
+    `🔒 **Closed:** <t:${Math.floor(end / 1000)}:F>`,
+    `⏱️ **Duration:** ${fmtDur(end - (created || end))}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
   const payload = box('Tickets')
-    .heading(`${EMOJIS.ticket} Nexord - Ticket Log`)
+    .heading(`${EMOJIS.ticket} Nexcord - Ticket Log`)
     .rule()
     .text(
       `**Channel:** #${channelName}\n**Creator:** <@${(entry && entry.creatorId) || 'unknown'}>\n**Reason:** ${(entry && entry.meta && entry.meta.reason) || '—'}`
     )
     .rule()
-    .text(
-      `**Closed by:** ${closedBy}\n**Close reason:** ${closeReason}\n**Duration:** ${fmtDur(Date.now() - ((entry && entry.createdAt) || Date.now()))}`
-    )
+    .text(`**Closed by:** ${closedBy}\n**Close reason:** ${closeReason}\n${timeLines}`)
     .rule()
     .row(reopenRow(reopenId))
     .payload();
@@ -266,7 +273,7 @@ async function replayHistory(channel, file) {
 
   let webhook;
   try {
-    webhook = await channel.createWebhook({ name: 'Nexord Ticket History' });
+    webhook = await channel.createWebhook({ name: 'Nexcord Ticket History' });
   } catch (err) {
     logger.warn(`Replay webhook failed: ${err.message}`);
     return 0;
@@ -344,12 +351,13 @@ async function closeTicketChannel(channel, reason) {
     channelName: channel.name,
     closedBy: 'Auto-delete',
     closeReason: reason,
+    closedAt: Date.now(),
     reopenId: channel.id,
     transcript,
   });
   db.markTicketClosed(channel.id, reason, channel.name);
   activity.delete(channel.id);
-  await channel.delete(`Nexord ${reason}`);
+  await channel.delete(`Nexcord ${reason}`);
   logger.info(`Auto-deleted #${channel.name} (${reason})`);
 }
 
@@ -448,6 +456,7 @@ async function closeFlow(interaction) {
     channelName: channel.name,
     closedBy: `<@${interaction.user.id}>`,
     closeReason: 'Closed manually',
+    closedAt: Date.now(),
     reopenId: channel.id,
     transcript,
   });
@@ -459,7 +468,7 @@ async function closeFlow(interaction) {
     });
   } catch { /* ignore */ }
   try {
-    await channel.delete('Nexord ticket closed');
+    await channel.delete('Nexcord ticket closed');
   } catch (err) {
     logger.error(`Failed to delete ticket channel ${channel.id}`, err);
   }

@@ -36,7 +36,7 @@ function defaultData(type) {
     color: type === 'announce' ? colors.error : colors.gold,
     image: '',
     thumbnail: '',
-    footer: type === 'announce' ? 'Nexord Digital • Announcement' : 'Nexord Digital • Embed',
+    footer: type === 'announce' ? 'Nexcord • Announcement' : 'Nexcord • Embed',
     timestamp: false,
     fields: [], // { name, value, inline }
     buttons: [], // { label, url, style }
@@ -114,7 +114,9 @@ function buildLinkRows(buttons) {
         new ButtonBuilder()
           .setLabel(b.label.slice(0, 80))
           .setURL(b.url)
-          .setStyle(b.style)
+          // URL buttons MUST be Link style — colored style + URL = Discord 400
+          // (the old send failed silently and buttons "never worked").
+          .setStyle(ButtonStyle.Link)
       );
     }
     rows.push(row);
@@ -214,7 +216,7 @@ const FIELD_META = {
   color: { label: 'Embed Color (hex)', placeholder: 'e.g. #f1c40f', short: true, max: 7 },
   image: { label: 'Image URL', placeholder: 'https://…', short: true, max: 512 },
   thumbnail: { label: 'Thumbnail URL', placeholder: 'https://…', short: true, max: 512 },
-  footer: { label: 'Footer Text', placeholder: 'Nexord Digital • System', short: true, max: 2048 },
+  footer: { label: 'Footer Text', placeholder: 'Nexcord • System', short: true, max: 2048 },
 };
 
 async function askField(interaction, field) {
@@ -334,7 +336,7 @@ async function handleButton(interaction) {
     return respond(interaction, {
       embeds: [
         buildEmbed(session.data).setFooter({
-          text: `Nexord Digital • Preview — ${session.type === 'announce' ? 'Announcement' : 'Embed Builder'}`,
+          text: `Nexcord • Preview — ${session.type === 'announce' ? 'Announcement' : 'Embed Builder'}`,
         }),
       ],
       components: buildLinkRows(session.data.buttons),
@@ -444,11 +446,16 @@ async function handleModal(interaction) {
     for (const line of raw.split('\n')) {
       const trimmed = line.trim();
       if (!trimmed) continue;
-      const [label, url, styleRaw] = trimmed.split('|').map((s) => (s ?? '').trim());
-      if (!label || !url) continue;
-      if (!/^https?:\/\//i.test(url)) {
+      const [label, urlRaw, styleRaw] = trimmed.split('|').map((s) => (s ?? '').trim());
+      if (!label || !urlRaw) continue;
+      let url = urlRaw;
+      // Friendly: auto-prefix bare links like "discord.gg/xyz" or "google.com/x".
+      if (!/^https?:\/\//i.test(url) && /^[\w.-]+\.[a-z]{2,}([/?#].*)?$/i.test(url)) {
+        url = `https://${url}`;
+      }
+      if (!/^https?:\/\/\S+$/i.test(url)) {
         return respond(interaction, {
-          embeds: [errorEmbed('Builder', 'Invalid Button URL', `URL must start with http(s):// — check **${label}**.`)],
+          embeds: [errorEmbed('Builder', 'Invalid Button URL', `Enter a valid link for **${label}** — e.g. \`discord.gg/xyz\` or \`https://...\`.`)],
           flags: MessageFlags.Ephemeral,
         });
       }

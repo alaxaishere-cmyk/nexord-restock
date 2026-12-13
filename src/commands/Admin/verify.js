@@ -53,7 +53,7 @@ const MEMBER_PERMS = {
 
 function verifyPayload() {
   return box('Verify')
-    .heading(`${EMOJIS.tick} Nexord - Verify`)
+    .heading(`${EMOJIS.tick} Nexcord - Verify`)
     .rule()
     .image(VERIFY_BANNER_IMAGE)
     .rule()
@@ -83,7 +83,7 @@ async function ensureRole(guild, explicitRole) {
   return guild.roles.create({
     name: '✅ Verified',
     color: 0xf1c40f,
-    reason: 'Nexord verification wall',
+    reason: 'Nexcord verification wall',
   });
 }
 
@@ -271,7 +271,7 @@ async function handleButton(interaction) {
   }
 
   try {
-    await interaction.member.roles.add(role, 'Nexord verification');
+    await interaction.member.roles.add(role, 'Nexcord verification');
   } catch (err) {
     logger.error('Verify role add failed', err);
     return respond(interaction, {

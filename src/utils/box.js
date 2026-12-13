@@ -256,7 +256,7 @@ function respond(target, payload = {}) {
  */
 function loadingPayload(text = 'Hang tight while I set things up…') {
   return box('System')
-    .heading('⏳ Nexord - Working')
+    .heading('⏳ Nexcord - Working')
     .rule()
     .text(text)
     .payload({ flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });

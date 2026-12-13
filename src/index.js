@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Nexord Digital — main entry point.
+ * Nexcord — main entry point.
  * Modular discord.js v14 bot built for 24/7 VPS uptime.
  *
  *   npm start
@@ -58,6 +58,7 @@ async function bootstrap() {
   const client = new Client({
     intents: [
       GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildMembers, // welcome messages (member join)
       GatewayIntentBits.GuildMessages,
       GatewayIntentBits.MessageContent, // required for prefix (`!`) commands
     ],

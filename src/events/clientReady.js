@@ -20,7 +20,7 @@ module.exports = {
     logger.info(`✔ Serving ${client.guilds.cache.size} guild(s) • ${client.commands.size} commands`);
 
     client.user.setPresence({
-      activities: [{ name: 'Nexord Management • Instant Delivery', type: ActivityType.Watching }],
+      activities: [{ name: 'Nexcord • Instant Delivery', type: ActivityType.Watching }],
       status: 'online',
     });
 
@@ -35,8 +35,8 @@ module.exports = {
     // Guild nickname = brand name.
     for (const guild of client.guilds.cache.values()) {
       try {
-        await guild.members.me.setNickname('Nexord Management');
-        logger.info(`✔ Nickname set to "Nexord Management" in ${guild.name}`);
+        await guild.members.me.setNickname('Nexcord');
+        logger.info(`✔ Nickname set to "Nexcord" in ${guild.name}`);
       } catch (err) {
         logger.warn(`Could not set nickname in ${guild.name}: ${err.message}`);
       }

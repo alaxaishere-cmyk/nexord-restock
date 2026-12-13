@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Custom emojis for Nexord Digital.
+ * Custom emojis for Nexcord.
  *
  * `syncEmojis(client)` runs on ready and rewrites every emoji string to the
  * CORRECT form by resolving the ID against the bot's guilds:
