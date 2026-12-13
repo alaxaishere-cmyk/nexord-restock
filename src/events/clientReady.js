@@ -35,8 +35,8 @@ module.exports = {
     // Guild nickname = brand name.
     for (const guild of client.guilds.cache.values()) {
       try {
-        await guild.members.me.setNickname('Nexcord');
-        logger.info(`✔ Nickname set to "Nexcord" in ${guild.name}`);
+        await guild.members.me.setNickname('𝑵𝑬𝑪ᴄᴏʀ𝒅');
+        logger.info(`✔ Nickname set to "𝑵𝑬𝑪ᴄᴏʀ𝒅" in ${guild.name}`);
       } catch (err) {
         logger.warn(`Could not set nickname in ${guild.name}: ${err.message}`);
       }

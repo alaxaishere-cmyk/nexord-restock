@@ -41,6 +41,7 @@ function defaultData(type) {
     footer: type === 'announce' ? 'Nexcord • Announcement' : 'Nexcord • Embed',
     timestamp: false,
     fields: [], // { name, value, inline }
+    buttons: [], // { label, url } — link buttons under the embed
   };
 }
 
@@ -104,6 +105,24 @@ function buildEmbed(data) {
   return embed;
 }
 
+/** Link buttons for the saved embed (URL buttons must use Link style). */
+function buildLinkRows(buttons) {
+  const rows = [];
+  for (let i = 0; i < Math.min(buttons.length, 5); i += 5) {
+    const row = new ActionRowBuilder();
+    for (const b of buttons.slice(i, i + 5)) {
+      row.addComponents(
+        new ButtonBuilder()
+          .setLabel(String(b.label).slice(0, 80))
+          .setURL(b.url)
+          .setStyle(ButtonStyle.Link)
+      );
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
 /* ----------------------------------------------------------- UI panel */
 
 function statusLine(data) {
@@ -113,7 +132,8 @@ function statusLine(data) {
     `${DIVIDER}\n` +
     `${on(Boolean(data.title))} Title${short(data.title)}\n` +
     `${on(Boolean(data.description))} Description${short(data.description, 60)}\n` +
-    `${on(Boolean(data.color))} Color  ${on(Boolean(data.image))} Image  ${on(Boolean(data.thumbnail))} Thumbnail`
+    `${on(Boolean(data.color))} Color  ${on(Boolean(data.image))} Image  ${on(Boolean(data.thumbnail))} Thumbnail\n` +
+    `${on(Boolean(data.footer))} Footer${short(data.footer, 30)}  ${on(Boolean(data.buttons && data.buttons.length))} Buttons **${(data.buttons || []).length}**`
   );
 }
 
@@ -132,13 +152,17 @@ function panelComponents() {
   const row2 = new ActionRowBuilder().addComponents(
     btn('builder:edit:image', 'Image', ButtonStyle.Secondary),
     btn('builder:edit:thumbnail', 'Thumbnail', ButtonStyle.Secondary),
-    btn('builder:json', 'JSON', ButtonStyle.Success)
+    btn('builder:edit:footer', 'Footer', ButtonStyle.Secondary)
   );
   const row3 = new ActionRowBuilder().addComponents(
+    btn('builder:buttons', 'Buttons', ButtonStyle.Secondary),
+    btn('builder:json', 'JSON', ButtonStyle.Success)
+  );
+  const row4 = new ActionRowBuilder().addComponents(
     btn('builder:save', 'Save', ButtonStyle.Success, EMOJIS.check),
     btn('builder:exit', 'Exit', ButtonStyle.Danger, EMOJIS.caution)
   );
-  return [row1, row2, row3];
+  return [row1, row2, row3, row4];
 }
 
 function welcomeEmbed(type) {
@@ -149,7 +173,7 @@ function welcomeEmbed(type) {
       `${DIVIDER}\n` +
         `${EMOJIS.tick} Use the buttons below to add fields.\n` +
         `${DIVIDER}\n` +
-        `${EMOJIS.gems} **Title · Description · Color · Image · Thumbnail · JSON**\n` +
+        `${EMOJIS.gems} **Title · Description · Color · Image · Thumbnail · Footer · Buttons · JSON**\n` +
         `${EMOJIS.caution} Visible **only to you** until you press **Save** (10 minute session).`
     );
 }
@@ -180,6 +204,7 @@ const FIELD_META = {
   color: { label: 'Embed Color (hex)', placeholder: 'e.g. #f1c40f', short: true, max: 7 },
   image: { label: 'Image URL', placeholder: 'https://…', short: true, max: 512 },
   thumbnail: { label: 'Thumbnail URL', placeholder: 'https://…', short: true, max: 512 },
+  footer: { label: 'Footer Text', placeholder: 'Nexcord • System', short: true, max: 2048 },
 };
 
 async function askField(interaction, field) {
@@ -268,6 +293,25 @@ async function handleButton(interaction) {
     return interaction.showModal(modal);
   }
 
+  if (action === 'buttons') {
+    const current = (session.data.buttons || []).map((b) => `${b.label} | ${b.url}`).join('\n');
+    const modal = new ModalBuilder()
+      .setCustomId('builder:buttons')
+      .setTitle('Set Link Buttons')
+      .addComponents(
+        new ActionRowBuilder().addComponents(
+          new TextInputBuilder()
+            .setCustomId('value')
+            .setLabel('One per line: Label | URL (max 5)')
+            .setPlaceholder('Site | discord.gg/yourserver\nRules | https://…')
+            .setStyle(TextInputStyle.Paragraph)
+            .setRequired(false)
+            .setValue(current.slice(0, 4000))
+        )
+      );
+    return interaction.showModal(modal);
+  }
+
   if (action === 'save') {
     if (!session.data.title && !session.data.description) {
       return respond(interaction, {
@@ -290,8 +334,12 @@ async function handleButton(interaction) {
         flags: MessageFlags.Ephemeral,
       });
     }
+    const outgoing = { embeds: [buildEmbed(session.data)] };
+    if (session.data.buttons && session.data.buttons.length) {
+      outgoing.components = buildLinkRows(session.data.buttons);
+    }
     try {
-      await channel.send({ embeds: [buildEmbed(session.data)] });
+      await channel.send(outgoing);
     } catch (err) {
       return respond(interaction, {
         embeds: [errorEmbed('Builder', 'Send Failed', err.message.slice(0, 300))],
@@ -376,6 +424,24 @@ async function handleModal(interaction) {
       }
     }
     if (parsed.footer !== undefined) session.data.footer = String(parsed.footer).slice(0, 2048);
+    if (Array.isArray(parsed.buttons)) {
+      const cleaned = [];
+      for (const b of parsed.buttons.slice(0, 5)) {
+        if (!b || !b.label || !b.url) continue;
+        let url = String(b.url);
+        if (!/^https?:\/\//i.test(url) && /^[\w.-]+\.[a-z]{2,}([/?#].*)?$/i.test(url)) {
+          url = `https://${url}`;
+        }
+        if (!/^https?:\/\/\S+$/i.test(url)) {
+          return respond(interaction, {
+            embeds: [errorEmbed('Builder', 'Invalid Button URL', `Invalid link for **${b.label}** in JSON.`)],
+            flags: MessageFlags.Ephemeral,
+          });
+        }
+        cleaned.push({ label: String(b.label).slice(0, 80), url });
+      }
+      session.data.buttons = cleaned;
+    }
     if (Array.isArray(parsed.fields)) {
       session.data.fields = parsed.fields
         .filter((f) => f && f.name && f.value)
@@ -387,6 +453,36 @@ async function handleModal(interaction) {
         }));
     }
     return refreshPanel(interaction, session, '📋 JSON applied.');
+  }
+
+  if (parts[1] === 'buttons') {
+    const raw = interaction.fields.getTextInputValue('value') || '';
+    const buttons = [];
+    for (const line of raw.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const [label, urlRaw] = trimmed.split('|').map((s) => (s ?? '').trim());
+      if (!label || !urlRaw) continue;
+      let url = urlRaw;
+      if (!/^https?:\/\//i.test(url) && /^[\w.-]+\.[a-z]{2,}([/?#].*)?$/i.test(url)) {
+        url = `https://${url}`;
+      }
+      if (!/^https?:\/\/\S+$/i.test(url)) {
+        return respond(interaction, {
+          embeds: [errorEmbed('Builder', 'Invalid Button URL', `Enter a valid link for **${label}** — e.g. \`discord.gg/xyz\`.`)],
+          flags: MessageFlags.Ephemeral,
+        });
+      }
+      buttons.push({ label: label.slice(0, 80), url });
+      if (buttons.length > 5) {
+        return respond(interaction, {
+          embeds: [errorEmbed('Builder', 'Too Many Buttons', 'Maximum **5** buttons (Discord limit).')],
+          flags: MessageFlags.Ephemeral,
+        });
+      }
+    }
+    session.data.buttons = buttons;
+    return refreshPanel(interaction, session, `🔗 **${buttons.length}** link button(s) set.`);
   }
 
   if (parts[1] === 'field') {
