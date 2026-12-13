@@ -1,11 +1,13 @@
 'use strict';
 
 /**
- * Interactive EPHEMERAL embed/announce builder panel (image-40 style).
+ * Interactive EPHEMERAL embed/announce builder with CHAT INPUT (image-46).
  *
- * Buttons: Title · Description · Color / Image · Thumbnail · JSON / Save · Exit.
- * Every input opens a modal; Save posts the finished embed to the channel
- * where the command was run. 10-minute session timeout.
+ * Buttons: Title · Description · Color / Image · Thumbnail · Footer /
+ * Buttons · JSON / Save · Exit. Clicking an input button makes the bot say
+ * "Enter <field> in the chat within next 10 minutes." — the next message the
+ * user types in that channel becomes the value (captured, removed from chat,
+ * prompt confirms, panel refreshes in place). 10-minute session timeout.
  */
 
 const {
@@ -13,9 +15,6 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-  ModalBuilder,
-  TextInputBuilder,
-  TextInputStyle,
   MessageFlags,
 } = require('discord.js');
 const { respond, box, boxify } = require('../utils/box');
@@ -26,8 +25,19 @@ const logger = require('../utils/logger');
 
 const SESSION_TTL = 10 * 60 * 1000; // 10 minutes
 
-/** userId -> { type, data, channelId, expired, timer } */
+/** userId -> { type, data, channelId, pending, prompt, panel, expired, timer } */
 const sessions = new Map();
+
+const FIELD_LABEL = {
+  title: 'Title',
+  description: 'Description',
+  color: 'Color',
+  image: 'Image',
+  thumbnail: 'Thumbnail',
+  footer: 'Footer',
+  buttons: 'Buttons',
+  json: 'JSON',
+};
 
 /* ------------------------------------------------------------ session */
 
@@ -57,6 +67,9 @@ function getSession(userId, type, channelId) {
     type,
     data: defaultData(type),
     channelId,
+    pending: null, // field awaiting chat input
+    prompt: null, // the ephemeral "Enter …" message (editable)
+    panel: null, // the panel message (refreshed in place)
     expired: false,
     timer: setTimeout(() => expire(s), SESSION_TTL),
   };
@@ -82,18 +95,36 @@ function endSession(interaction) {
 
 /* ------------------------------------------------------- embed builder */
 
+const COLOR_NAMES = {
+  red: 0xed4245,
+  blue: 0x5865f2,
+  green: 0x57f287,
+  gold: 0xf1c40f,
+  yellow: 0xfee75c,
+  purple: 0x9b59b6,
+  orange: 0xe67e22,
+  pink: 0xeb459e,
+  white: 0xffffff,
+  black: 0x2b2d31,
+  blurple: 0x5865f2,
+  grey: 0x80848e,
+  gray: 0x80848e,
+};
+
 function parseColor(value) {
   if (typeof value === 'number' && Number.isInteger(value)) return value; // built-in defaults
   if (!value || typeof value !== 'string') return null;
-  const v = value.trim().replace(/^#/, '');
-  if (/^[0-9a-fA-F]{6}$/.test(v)) return parseInt(v, 16);
+  const v = value.trim().toLowerCase();
+  if (COLOR_NAMES[v]) return COLOR_NAMES[v];
+  const h = v.replace(/^#/, '');
+  if (/^[0-9a-f]{6}$/.test(h)) return parseInt(h, 16);
   if (/^\d+$/.test(v)) return Number(v);
   return null;
 }
 
 /**
  * Resolve `:name:` shortcodes -> real emojis so server/bot custom emojis typed
- * in modals actually render in the embed. Existing <a?:name:id> tags are
+ * in chat actually render in the embed. Existing <a?:name:id> tags are
  * protected from double-wrapping; unknown shortcodes pass through untouched.
  */
 function resolveEmojis(text, guild) {
@@ -208,7 +239,9 @@ function welcomeEmbed(type) {
         `${EMOJIS.tick} Use the buttons below to add fields.\n` +
         `${DIVIDER}\n` +
         `${EMOJIS.gems} **Title · Description · Color · Image · Thumbnail · Footer · Buttons · JSON**\n` +
-        `${EMOJIS.caution} Visible **only to you** until you press **Save** (10 minute session).\n**Emojis:** type :name: for server/bot emojis — or just 😀`
+        `${EMOJIS.chat} **How:** click a button → type your answer in the chat (10 min).\n` +
+        `${EMOJIS.gift} **Emojis:** type \`:name:\` for server/bot emojis — or just 😀\n` +
+        `${EMOJIS.caution} Visible **only to you** until you press **Save**.`
     );
 }
 
@@ -224,45 +257,13 @@ function panelPayload(session, note) {
 
 async function open(interaction, type) {
   const session = getSession(interaction.user.id, type, interaction.channelId);
-  return respond(interaction, {
+  session.pending = null; // a fresh open restarts the flow
+  const result = await respond(interaction, {
     ...panelPayload(session),
     flags: MessageFlags.Ephemeral,
   });
-}
-
-/* ------------------------------------------------------------- modals */
-
-const FIELD_META = {
-  title: { label: 'Embed Title', placeholder: 'e.g. 🔥 Flash Sale — emojis: :gift:', short: true, max: 256 },
-  description: { label: 'Embed Description', placeholder: 'Text… — server emojis: :name: (or just 😀)', short: false, max: 4096 },
-  color: { label: 'Embed Color (hex)', placeholder: 'e.g. #f1c40f', short: true, max: 7 },
-  image: { label: 'Image URL', placeholder: 'https://…', short: true, max: 512 },
-  thumbnail: { label: 'Thumbnail URL', placeholder: 'https://…', short: true, max: 512 },
-  footer: { label: 'Footer Text', placeholder: 'Nexcord • System', short: true, max: 2048 },
-};
-
-async function askField(interaction, field) {
-  const meta = FIELD_META[field];
-  if (!meta) throw new Error(`Unknown builder field: ${field}`);
-  const session = requireSession(interaction);
-  if (!session) return replyExpired(interaction);
-
-  const current = String(session.data[field] || '');
-  const modal = new ModalBuilder()
-    .setCustomId(`builder:field:${field}`)
-    .setTitle(`Set ${field}`.slice(0, 45))
-    .addComponents(
-      new ActionRowBuilder().addComponents(
-        new TextInputBuilder()
-          .setCustomId('value')
-          .setLabel(meta.label)
-          .setPlaceholder(meta.placeholder)
-          .setStyle(meta.short ? TextInputStyle.Short : TextInputStyle.Paragraph)
-          .setRequired(false)
-          .setValue(current.slice(0, meta.max > 512 ? 512 : meta.max))
-      )
-    );
-  await interaction.showModal(modal);
+  session.panel = await interaction.fetchReply().catch(() => null);
+  return result;
 }
 
 function replyExpired(interaction) {
@@ -272,21 +273,145 @@ function replyExpired(interaction) {
   });
 }
 
-/* -------------------------------------------------------- panel reply */
+/* -------------------------------------------------- chat input (value) */
 
-/** Update the panel in place (component/modal origin) or fall back to a reply. */
-async function refreshPanel(interaction, session, note) {
-  // The panel message is a V2 container — updates must be containers too.
-  const payload = boxify(panelPayload(session, note));
-  delete payload.flags; // message is already V2; flags are not editable
-  if (interaction.message) {
-    try {
-      return await interaction.update(payload);
-    } catch (err) {
-      logger.warn(`Builder panel update failed: ${err.message}`);
+/** Validate + apply a typed value. Returns an error string, or null on success. */
+function applyValue(session, field, value) {
+  const raw = String(value == null ? '' : value);
+
+  if (field === 'color') {
+    if (raw && !parseColor(raw)) {
+      return 'Use a color name (`blue`, `red`, `gold`…) or a hex like `#f1c40f`.';
     }
+    if (raw) session.data.color = raw;
+    return null;
   }
-  return respond(interaction, { ...panelPayload(session, note), flags: MessageFlags.Ephemeral });
+
+  if (field === 'image' || field === 'thumbnail') {
+    const v = raw.trim();
+    if (v && !/^https?:\/\//i.test(v)) {
+      return 'URL must start with `http://` or `https://` (or just attach the image).';
+    }
+    session.data[field] = v;
+    return null;
+  }
+
+  if (field === 'buttons') {
+    const buttons = [];
+    for (const line of raw.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const [label, urlRaw] = trimmed.split('|').map((s) => (s ?? '').trim());
+      if (!label || !urlRaw) continue;
+      let url = urlRaw;
+      if (!/^https?:\/\//i.test(url) && /^[\w.-]+\.[a-z]{2,}([/?#].*)?$/i.test(url)) {
+        url = `https://${url}`;
+      }
+      if (!/^https?:\/\/\S+$/i.test(url)) {
+        return `Enter a valid link for **${label}** — e.g. \`discord.gg/xyz\`.`;
+      }
+      buttons.push({ label: label.slice(0, 80), url });
+      if (buttons.length > 5) return 'Maximum **5** buttons (Discord limit).';
+    }
+    session.data.buttons = buttons;
+    return null;
+  }
+
+  if (field === 'json') {
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (err) {
+      return `Could not parse JSON: ${err.message.slice(0, 160)}`;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return 'Paste an object like `{"title": "Hey"}`.';
+    }
+    if (parsed.title !== undefined) session.data.title = String(parsed.title).slice(0, 256);
+    if (parsed.description !== undefined) session.data.description = String(parsed.description).slice(0, 4096);
+    if (parsed.color !== undefined && parsed.color !== null && parsed.color !== '') {
+      if (!parseColor(parsed.color)) return 'Use a color name or a hex like `#f1c40f`.';
+      session.data.color = parsed.color;
+    }
+    for (const key of ['image', 'thumbnail']) {
+      if (parsed[key] !== undefined) {
+        const v = String(parsed[key] || '');
+        if (v && !/^https?:\/\//i.test(v)) return `\`${key}\` must start with http(s)://.`;
+        session.data[key] = v;
+      }
+    }
+    if (parsed.footer !== undefined) session.data.footer = String(parsed.footer).slice(0, 2048);
+    if (Array.isArray(parsed.buttons)) {
+      const cleaned = [];
+      for (const b of parsed.buttons.slice(0, 5)) {
+        if (!b || !b.label || !b.url) continue;
+        let url = String(b.url);
+        if (!/^https?:\/\//i.test(url) && /^[\w.-]+\.[a-z]{2,}([/?#].*)?$/i.test(url)) {
+          url = `https://${url}`;
+        }
+        if (!/^https?:\/\/\S+$/i.test(url)) return `Invalid link for **${b.label}** in JSON.`;
+        cleaned.push({ label: String(b.label).slice(0, 80), url });
+      }
+      session.data.buttons = cleaned;
+    }
+    if (Array.isArray(parsed.fields)) {
+      session.data.fields = parsed.fields
+        .filter((f) => f && f.name && f.value)
+        .slice(0, 25)
+        .map((f) => ({
+          name: String(f.name).slice(0, 256),
+          value: String(f.value).slice(0, 1024),
+          inline: Boolean(f.inline),
+        }));
+    }
+    return null;
+  }
+
+  // title / description / footer — plain text
+  const max = field === 'description' ? 4096 : field === 'footer' ? 2048 : 256;
+  session.data[field] = raw.slice(0, max);
+  return null;
+}
+
+/* ------------------------------------------------ prompt / panel edit */
+
+async function safeEdit(msg, content) {
+  if (!msg || typeof msg.edit !== 'function') return;
+  try {
+    await msg.edit({ content });
+  } catch (err) {
+    logger.warn(`Builder message edit failed: ${err.message}`);
+  }
+}
+
+async function refreshPanelMessage(session, note) {
+  if (!session.panel || typeof session.panel.edit !== 'function') return;
+  try {
+    const payload = boxify(panelPayload(session, note));
+    delete payload.flags; // already-V2 message: flags are not editable
+    await session.panel.edit(payload);
+  } catch (err) {
+    logger.warn(`Builder panel refresh failed: ${err.message}`);
+  }
+}
+
+async function deleteQuiet(message) {
+  try {
+    await message.delete();
+  } catch {
+    /* no ManageMessages — input message just stays */
+  }
+}
+
+/** Button click → ephemeral "Enter <field> in the chat…" prompt (image-46). */
+async function promptFor(interaction, session, field) {
+  session.pending = field;
+  const label = FIELD_LABEL[field] || field;
+  await respond(interaction, {
+    content: `⌨️ Enter ${label.toLowerCase()} in the chat within next 10 minutes.`,
+    flags: MessageFlags.Ephemeral,
+  });
+  session.prompt = await interaction.fetchReply().catch(() => null);
 }
 
 /* ------------------------------------------------------- router: buttons */
@@ -297,54 +422,9 @@ async function handleButton(interaction) {
   const session = requireSession(interaction);
   if (!session) return replyExpired(interaction);
 
-  if (action === 'edit') return askField(interaction, parts[2]);
-
-  if (action === 'json') {
-    const current = JSON.stringify(
-      {
-        title: session.data.title || undefined,
-        description: session.data.description || undefined,
-        image: session.data.image || undefined,
-        thumbnail: session.data.thumbnail || undefined,
-      },
-      null,
-      2
-    );
-    const modal = new ModalBuilder()
-      .setCustomId('builder:json')
-      .setTitle('Paste Embed JSON')
-      .addComponents(
-        new ActionRowBuilder().addComponents(
-          new TextInputBuilder()
-            .setCustomId('value')
-            .setLabel('Embed JSON (title, description, color…)')
-            .setPlaceholder('{"title": "Hey", "description": "Hello", "color": "#f1c40f"}')
-            .setStyle(TextInputStyle.Paragraph)
-            .setRequired(true)
-            .setValue(current.slice(0, 4000))
-        )
-      );
-    return interaction.showModal(modal);
-  }
-
-  if (action === 'buttons') {
-    const current = (session.data.buttons || []).map((b) => `${b.label} | ${b.url}`).join('\n');
-    const modal = new ModalBuilder()
-      .setCustomId('builder:buttons')
-      .setTitle('Set Link Buttons')
-      .addComponents(
-        new ActionRowBuilder().addComponents(
-          new TextInputBuilder()
-            .setCustomId('value')
-            .setLabel('One per line: Label | URL (max 5)')
-            .setPlaceholder('Site | discord.gg/yourserver\nRules | https://…')
-            .setStyle(TextInputStyle.Paragraph)
-            .setRequired(false)
-            .setValue(current.slice(0, 4000))
-        )
-      );
-    return interaction.showModal(modal);
-  }
+  if (action === 'edit') return promptFor(interaction, session, parts[2]);
+  if (action === 'json') return promptFor(interaction, session, 'json');
+  if (action === 'buttons') return promptFor(interaction, session, 'buttons');
 
   if (action === 'save') {
     if (!session.data.title && !session.data.description) {
@@ -355,7 +435,7 @@ async function handleButton(interaction) {
     }
     if (session.data.color && !parseColor(session.data.color)) {
       return respond(interaction, {
-        embeds: [errorEmbed('Builder', 'Invalid Color', 'Use a hex color like `#f1c40f`.')],
+        embeds: [errorEmbed('Builder', 'Invalid Color', 'Use a color name (`blue`) or hex like `#f1c40f`.')],
         flags: MessageFlags.Ephemeral,
       });
     }
@@ -409,142 +489,65 @@ async function handleButton(interaction) {
   throw new Error(`Unknown builder action: ${action}`);
 }
 
-/* -------------------------------------------------------- router: modals */
+/* --------------------------------------------- router: chat capture */
 
-async function handleModal(interaction) {
-  const session = requireSession(interaction);
-  if (!session) return replyExpired(interaction);
+/**
+ * Capture the user's next chat message as a pending field value.
+ * Returns true when the message was consumed (caller should stop routing).
+ */
+async function handleChatInput(message) {
+  try {
+    if (!message || !message.author || message.author.bot) return false;
+    const session = sessions.get(message.author.id);
+    if (!session || session.expired || !session.pending) return false;
+    if (message.channelId !== session.channelId) return false;
 
-  const parts = interaction.customId.split(':');
+    const content = String(message.content || '').trim();
+    // Never swallow commands.
+    const prefix = process.env.PREFIX || '!';
+    if (content.startsWith(prefix) || content.startsWith('.')) return false;
 
-  if (parts[1] === 'json') {
-    const raw = interaction.fields.getTextInputValue('value');
-    let parsed;
-    try {
-      parsed = JSON.parse(raw);
-    } catch (err) {
-      return respond(interaction, {
-        embeds: [errorEmbed('Builder', 'Invalid JSON', `Could not parse: ${err.message.slice(0, 180)}`)],
-        flags: MessageFlags.Ephemeral,
-      });
+    const field = session.pending;
+    const label = FIELD_LABEL[field] || field;
+
+    // Image/thumbnail: a pasted attachment wins; otherwise use typed text.
+    let value = message.content || '';
+    if ((field === 'image' || field === 'thumbnail') && message.attachments && message.attachments.size) {
+      const att = message.attachments.first();
+      if (att && att.url) value = att.url;
     }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return respond(interaction, {
-        embeds: [errorEmbed('Builder', 'Invalid JSON', 'Paste an object like `{"title": "Hey"}`.')],
-        flags: MessageFlags.Ephemeral,
-      });
+    if (!String(value).trim()) return false;
+
+    const error = applyValue(session, field, value);
+    if (error) {
+      await safeEdit(session.prompt, `⚠️ ${error}\nEnter ${label.toLowerCase()} again within next 10 minutes.`);
+      await deleteQuiet(message);
+      return true;
     }
-    if (parsed.title !== undefined) session.data.title = String(parsed.title).slice(0, 256);
-    if (parsed.description !== undefined) session.data.description = String(parsed.description).slice(0, 4096);
-    if (parsed.color !== undefined && parsed.color !== null && parsed.color !== '') {
-      if (!parseColor(parsed.color)) {
-        return respond(interaction, {
-          embeds: [errorEmbed('Builder', 'Invalid Color', 'Use a hex color like `#f1c40f`.')],
-          flags: MessageFlags.Ephemeral,
-        });
-      }
-      session.data.color = parsed.color;
-    }
-    for (const key of ['image', 'thumbnail']) {
-      if (parsed[key] !== undefined) {
-        const v = String(parsed[key] || '');
-        if (v && !/^https?:\/\//i.test(v)) {
-          return respond(interaction, {
-            embeds: [errorEmbed('Builder', 'Invalid URL', `\`${key}\` must start with http(s)://.`)],
-            flags: MessageFlags.Ephemeral,
-          });
-        }
-        session.data[key] = v;
-      }
-    }
-    if (parsed.footer !== undefined) session.data.footer = String(parsed.footer).slice(0, 2048);
-    if (Array.isArray(parsed.buttons)) {
-      const cleaned = [];
-      for (const b of parsed.buttons.slice(0, 5)) {
-        if (!b || !b.label || !b.url) continue;
-        let url = String(b.url);
-        if (!/^https?:\/\//i.test(url) && /^[\w.-]+\.[a-z]{2,}([/?#].*)?$/i.test(url)) {
-          url = `https://${url}`;
-        }
-        if (!/^https?:\/\/\S+$/i.test(url)) {
-          return respond(interaction, {
-            embeds: [errorEmbed('Builder', 'Invalid Button URL', `Invalid link for **${b.label}** in JSON.`)],
-            flags: MessageFlags.Ephemeral,
-          });
-        }
-        cleaned.push({ label: String(b.label).slice(0, 80), url });
-      }
-      session.data.buttons = cleaned;
-    }
-    if (Array.isArray(parsed.fields)) {
-      session.data.fields = parsed.fields
-        .filter((f) => f && f.name && f.value)
-        .slice(0, 25)
-        .map((f) => ({
-          name: String(f.name).slice(0, 256),
-          value: String(f.value).slice(0, 1024),
-          inline: Boolean(f.inline),
-        }));
-    }
-    return refreshPanel(interaction, session, '📋 JSON applied.');
+
+    session.pending = null;
+    await deleteQuiet(message);
+    await safeEdit(session.prompt, `✅ **${label}** saved — click another button or **Save**.`);
+    await refreshPanelMessage(session, `✏️ **${label}** updated.`);
+    return true;
+  } catch (err) {
+    logger.warn(`Builder chat input failed: ${err.message}`);
+    return false;
   }
-
-  if (parts[1] === 'buttons') {
-    const raw = interaction.fields.getTextInputValue('value') || '';
-    const buttons = [];
-    for (const line of raw.split('\n')) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      const [label, urlRaw] = trimmed.split('|').map((s) => (s ?? '').trim());
-      if (!label || !urlRaw) continue;
-      let url = urlRaw;
-      if (!/^https?:\/\//i.test(url) && /^[\w.-]+\.[a-z]{2,}([/?#].*)?$/i.test(url)) {
-        url = `https://${url}`;
-      }
-      if (!/^https?:\/\/\S+$/i.test(url)) {
-        return respond(interaction, {
-          embeds: [errorEmbed('Builder', 'Invalid Button URL', `Enter a valid link for **${label}** — e.g. \`discord.gg/xyz\`.`)],
-          flags: MessageFlags.Ephemeral,
-        });
-      }
-      buttons.push({ label: label.slice(0, 80), url });
-      if (buttons.length > 5) {
-        return respond(interaction, {
-          embeds: [errorEmbed('Builder', 'Too Many Buttons', 'Maximum **5** buttons (Discord limit).')],
-          flags: MessageFlags.Ephemeral,
-        });
-      }
-    }
-    session.data.buttons = buttons;
-    return refreshPanel(interaction, session, `🔗 **${buttons.length}** link button(s) set.`);
-  }
-
-  if (parts[1] === 'field') {
-    const field = parts[2];
-    const value = interaction.fields.getTextInputValue('value');
-    if (field === 'color') {
-      if (value && !parseColor(value)) {
-        return respond(interaction, {
-          embeds: [errorEmbed('Builder', 'Invalid Color', 'Use a hex color like `#f1c40f`.')],
-          flags: MessageFlags.Ephemeral,
-        });
-      }
-      if (value) session.data.color = value;
-    } else if (field === 'image' || field === 'thumbnail') {
-      if (value && !/^https?:\/\//i.test(value)) {
-        return respond(interaction, {
-          embeds: [errorEmbed('Builder', 'Invalid URL', 'Must start with `http://` or `https://`.')],
-          flags: MessageFlags.Ephemeral,
-        });
-      }
-      session.data[field] = value;
-    } else {
-      session.data[field] = value;
-    }
-    return refreshPanel(interaction, session, `✏️ **${field}** updated.`);
-  }
-
-  throw new Error(`Unknown builder modal: ${interaction.customId}`);
 }
 
-module.exports = { open, handleButton, handleModal };
+/** Legacy modal route — the builder is chat-input only now. */
+async function handleModal(interaction) {
+  return respond(interaction, {
+    embeds: [
+      errorEmbed(
+        'Builder',
+        'Panel Updated',
+        'This builder now uses chat input — click the button and type your answer in the chat.'
+      ),
+    ],
+    flags: MessageFlags.Ephemeral,
+  });
+}
+
+module.exports = { open, handleButton, handleModal, handleChatInput };
