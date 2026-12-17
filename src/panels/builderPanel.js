@@ -59,6 +59,23 @@ function expire(session) {
   session.expired = true;
 }
 
+/**
+ * Channel id of an interaction from EVERY available source.
+ * discord.js only reads the payload's optional `channel` object
+ * (`data.channel?.id ?? null`) — when Discord omits it, `interaction.channelId`
+ * is null and everything keyed on it silently breaks (image-47 bug: chat input
+ * never matched the session channel). Component interactions always carry the
+ * source message, whose `channel_id` is guaranteed.
+ */
+function channelIdOf(interaction) {
+  return (
+    interaction.message?.channelId || // panel message (components) — guaranteed
+    interaction.channelId || // discord.js: payload.channel?.id
+    interaction.channel?.id ||
+    null
+  );
+}
+
 function getSession(userId, type, channelId) {
   let s = sessions.get(userId);
   if (s && !s.expired && s.type === type) return s;
@@ -256,7 +273,7 @@ function panelPayload(session, note) {
 }
 
 async function open(interaction, type) {
-  const session = getSession(interaction.user.id, type, interaction.channelId);
+  const session = getSession(interaction.user.id, type, channelIdOf(interaction));
   session.pending = null; // a fresh open restarts the flow
   const result = await respond(interaction, {
     ...panelPayload(session),
@@ -421,6 +438,8 @@ async function handleButton(interaction) {
   const action = parts[1];
   const session = requireSession(interaction);
   if (!session) return replyExpired(interaction);
+  // Repair a null session channel from the panel message (guaranteed id).
+  if (!session.channelId) session.channelId = channelIdOf(interaction);
 
   if (action === 'edit') return promptFor(interaction, session, parts[2]);
   if (action === 'json') return promptFor(interaction, session, 'json');
@@ -500,7 +519,10 @@ async function handleChatInput(message) {
     if (!message || !message.author || message.author.bot) return false;
     const session = sessions.get(message.author.id);
     if (!session || session.expired || !session.pending) return false;
-    if (message.channelId !== session.channelId) return false;
+    // Same-channel gate — but never block when the stored id is unknown/null
+    // (null `interaction.channelId` payloads); self-repair from the message.
+    if (!session.channelId) session.channelId = message.channelId;
+    else if (message.channelId !== session.channelId) return false;
 
     const content = String(message.content || '').trim();
     // Never swallow commands.
