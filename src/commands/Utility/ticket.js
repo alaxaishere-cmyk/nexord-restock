@@ -216,12 +216,24 @@ module.exports = {
   },
 };
 
-/** PUBLIC container panel — reference layout, seen by everyone. */
+/** PUBLIC container panel — premium layout, seen by everyone (image-48 → v2). */
+const TICKET_BANNER = 'ticket-banner.png';
+
 function ticketPanelPayload() {
   return box('Tickets')
     .heading(`${EMOJIS.ticket} Nexcord - Support`)
     .rule()
+    .image(TICKET_BANNER)
+    .rule()
     .quote('Need a hand? Open a **private ticket** — staff will be with you shortly.')
+    .rule()
+    .text(
+      [
+        `🛡️ **100% Private** — only you and the staff can see your ticket.`,
+        `👥 **Real Staff** — verified helpers will help you out.`,
+        `⚡ **Fast Response** — most tickets get a reply within minutes.`,
+      ].join('\n')
+    )
     .rule()
     .row(
       new ActionRowBuilder().addComponents(
