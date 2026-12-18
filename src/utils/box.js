@@ -19,6 +19,7 @@ const {
   TextDisplayBuilder,
   SeparatorBuilder,
   MediaGalleryBuilder,
+  FileBuilder,
 } = require('@discordjs/builders');
 const { colors, DIVIDER, assetExists, assetFile } = require('./embeds');
 const { MessageFlags } = require('discord.js');
@@ -102,6 +103,22 @@ class Box {
       this.container.addMediaGalleryComponents(mediaGallery(name));
       this.files.push(assetFile(name));
     }
+    return this;
+  }
+
+  /**
+   * In-box file card (component type 13) — renders a clean attachment chip
+   * instead of Discord's raw code preview (e.g. .html transcripts).
+   * Accepts an AttachmentBuilder (auto-attached) or a bare filename already
+   * present in payload files.
+   */
+  file(nameOrAttachment) {
+    const att = nameOrAttachment;
+    const name = typeof att === 'string' ? att : att && att.name;
+    if (!name) return this;
+    const url = `attachment://${String(name).replace(/^attachment:\/\//, '')}`;
+    this.container.addFileComponents(new FileBuilder().setURL(url));
+    if (att && typeof att !== 'string') this.files.push(att);
     return this;
   }
 
