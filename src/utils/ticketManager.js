@@ -196,19 +196,45 @@ function ticketLogPayload({ entry, channelName, closedBy, closeReason, reopenId,
   ]
     .filter(Boolean)
     .join('\n');
-  const payload = box('Tickets')
+  const b = box('Tickets')
     .heading(`${EMOJIS.ticket} Nexcord - Ticket Log`)
     .rule()
     .text(
       `**Channel:** #${channelName}\n**Creator:** <@${(entry && entry.creatorId) || 'unknown'}>\n**Reason:** ${(entry && entry.meta && entry.meta.reason) || '—'}`
     )
     .rule()
-    .text(`**Closed by:** ${closedBy}\n**Close reason:** ${closeReason}\n${timeLines}`)
-    .rule()
+    .text(`**Closed by:** ${closedBy}\n**Close reason:** ${closeReason}\n${timeLines}`);
+  if (transcript) b.file(transcript);
+  return b
+    .text(`${EMOJIS.shine} **View:** download the \`.html\` file and open it in any browser.`)
     .row(reopenRow(reopenId))
     .payload();
-  if (transcript) payload.files = [transcript];
-  return payload;
+}
+
+/** Premium transcript DM: info box + clean file card (image-49 → v2). */
+function transcriptDMPayload({ channelName, reason, entry, transcript, closedBy }) {
+  const created = entry && entry.createdAt;
+  const end = Date.now();
+  const lines = [
+    `**Channel:** #${channelName || 'unknown'}`,
+    reason ? `**Reason:** ${reason}` : null,
+    closedBy ? `**Closed by:** ${closedBy}` : null,
+    created ? `📅 **Created:** <t:${Math.floor(created / 1000)}:F>` : null,
+    `⏱️ **Duration:** ${fmtDur(end - (created || end))}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+  const b = box('Tickets')
+    .heading(`${EMOJIS.ticket} Nexcord · Transcript`)
+    .rule()
+    .text(lines)
+    .rule();
+  if (transcript) b.file(transcript);
+  return b
+    .text(
+      `${EMOJIS.shine} **How to view:** download the \`.html\` file and open it in any browser — the last **500** messages.`
+    )
+    .payload();
 }
 
 /** Post a ticket log to cfg.ticketLogChannel (no-op when unset). */
@@ -337,10 +363,15 @@ async function closeTicketChannel(channel, reason) {
   if (transcript && creatorId) {
     try {
       const user = await channel.client.users.fetch(creatorId);
-      await user.send({
-        content: `${EMOJIS.ticket} Transcript for **#${channel.name}** — ${reason}`,
-        files: [transcript],
-      });
+      await user.send(
+        transcriptDMPayload({
+          channelName: channel.name,
+          reason,
+          entry,
+          transcript,
+          closedBy: 'Auto-delete',
+        })
+      );
     } catch (err) {
       logger.warn(`Could not DM transcript to ${creatorId}: ${err.message}`);
     }
@@ -434,10 +465,15 @@ async function closeFlow(interaction) {
   if (transcript && creatorId) {
     try {
       const user = await interaction.client.users.fetch(creatorId);
-      await user.send({
-        content: `${EMOJIS.ticket} Transcript for **#${channel.name}**`,
-        files: [transcript],
-      });
+      await user.send(
+        transcriptDMPayload({
+          channelName: channel.name,
+          reason: (entry && entry.meta && entry.meta.reason) || 'Closed manually',
+          entry,
+          transcript,
+          closedBy: `<@${interaction.user.id}>`,
+        })
+      );
     } catch (err) {
       logger.warn(`Could not DM transcript to ${creatorId}: ${err.message}`);
       try {
@@ -717,4 +753,6 @@ module.exports = {
   touchTicket,
   sweepTickets,
   closeTicketChannel,
+  transcriptDMPayload,
+  ticketLogPayload,
 };
