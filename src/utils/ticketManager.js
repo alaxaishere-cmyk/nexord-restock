@@ -617,6 +617,20 @@ async function reopenTicket(interaction, oldChannelId) {
 
   const creatorId = entry.creatorId;
 
+  // Reopen is restricted: ticket creator OR admin/staff — nobody else.
+  if (interaction.user.id !== creatorId && !isStaff(interaction)) {
+    return respond(interaction, {
+      embeds: [
+        errorEmbed(
+          'Tickets',
+          'Not Allowed',
+          'Only the ticket creator or an admin can reopen this ticket.'
+        ),
+      ],
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+
   // --- RESTORE: archived channel still exists → previous messages intact ---
   const existing = guild.channels.cache.get(oldChannelId);
   if (entry.archived && existing && typeof existing.permissionOverwrites?.set === 'function') {
