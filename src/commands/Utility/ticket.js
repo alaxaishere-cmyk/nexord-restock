@@ -235,6 +235,10 @@ function ticketPanelPayload() {
       ].join('\n')
     )
     .rule()
+    .text(
+      `**🛍️ Buy Services　·　🎧 Support　·　💬 And More**\n_Everything sorted in one private ticket — press the button below._`
+    )
+    .rule()
     .row(
       new ActionRowBuilder().addComponents(
         new ButtonBuilder()
