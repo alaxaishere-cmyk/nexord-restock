@@ -76,7 +76,7 @@ async function main() {
 
   // 4. Assets present?
   const assetsDir = path.join(SRC, 'assets');
-  const expected = ['store-banner.png', 'nitro-banner.png', 'badges-banner.png', 'payment-terms.png', 'deposit-banner.png'];
+  const expected = ['store-banner.png', 'nitro-banner.png', 'badges-banner.png', 'payment-terms.png', 'deposit-banner.png', 'ngmart-ticket-banner.png'];
   for (const name of expected) {
     if (!fs.existsSync(path.join(assetsDir, name))) {
       failures += 1;

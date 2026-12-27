@@ -744,6 +744,13 @@ async function reopenTicket(interaction, oldChannelId) {
 async function handleButton(interaction) {
   const action = interaction.customId.split(':')[1];
   if (action === 'open') return require('../commands/Utility/ticket').openFromButton(interaction);
+  if (action === 'partner') {
+    return require('../commands/Utility/ticket').openFromButton(interaction, 'Partnership — Work with NG Mart');
+  }
+  if (action === 'apply') {
+    return require('../commands/Utility/ticket').openFromButton(interaction, 'Staff Application — Apply to join our team');
+  }
+  if (action === 'rules') return require('../commands/Utility/ticket').showRules(interaction);
   if (action === 'reopen') return reopenTicket(interaction, interaction.customId.split(':')[2]);
   if (action === 'close') return closeFlow(interaction);
   if (action === 'credit') return askCreditAmount(interaction);
