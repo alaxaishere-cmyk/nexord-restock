@@ -264,9 +264,8 @@ module.exports = {
   ticketPanelPayload,
 };
 
-/** PUBLIC container panel — NG Mart ticket-centre layout (image-54). */
-const TICKET_BANNER = 'ngmart-ticket-banner.png';
-const TICKET_ACCENT = 0x8b5cf6;
+/** PUBLIC container panel — Nexcord gold/navy ticket centre. */
+const TICKET_BANNER = 'nexcord-ticket-banner.png';
 
 function productOptions() {
   const products = (db.products.load().products || []).filter((p) => p && p.id).slice(0, 25);
@@ -307,8 +306,8 @@ function ticketButton(customId, label, style, emoji) {
 
 function ticketRulesPayload() {
   return box('Tickets')
-    .accent(TICKET_ACCENT)
-    .heading('📜 Ticket Rules')
+    .withoutAccent()
+    .heading('📜 Nexcord - Ticket Rules')
     .rule()
     .text('Read the rules first. Never send passwords or OTPs.')
     .payload({ flags: MessageFlags.Ephemeral });
@@ -316,10 +315,10 @@ function ticketRulesPayload() {
 
 function ticketPanelPayload() {
   return box('Tickets')
-    .accent(TICKET_ACCENT)
+    .withoutAccent()
     .image(TICKET_BANNER)
     .softRule()
-    .heading('💜 How can we help?')
+    .heading('💛 How can we help?')
     .text('Choose a product to start a private purchase ticket.')
     .row(productSelectRow())
     .rule()
@@ -329,7 +328,7 @@ function ticketPanelPayload() {
     )
     .rule()
     .section(
-      '**Partnerships**\nWork with NG Mart',
+      '**Partnerships**\nWork with Nexcord',
       ticketButton('ticket:partner', 'Partner', ButtonStyle.Secondary, '💛')
     )
     .rule()

@@ -82,6 +82,12 @@ class Box {
     return this;
   }
 
+  /** Keep the container, but remove its colored side accent strip. */
+  withoutAccent() {
+    this.container.clearAccentColor();
+    return this;
+  }
+
   /** Text + button accessory row (Components V2 section, type 9). */
   section(content, button) {
     const section = new SectionBuilder()
