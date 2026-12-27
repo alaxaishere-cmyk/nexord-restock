@@ -5,7 +5,7 @@
  */
 
 const { SlashCommandBuilder, PermissionFlagsBits, ChannelType, MessageFlags } = require('discord.js');
-const { respond } = require('../../utils/box');
+const { respond, box } = require('../../utils/box');
 
 const db = require('../../utils/database');
 const { baseEmbed, successEmbed, errorEmbed, DIVIDER } = require('../../utils/embeds');
@@ -95,18 +95,18 @@ module.exports = {
     if (sub === 'set') return setChannel(interaction, await resolveChannel(interaction));
 
     if (sub === 'show') {
-      return respond(interaction, {
-        embeds: [
-          baseEmbed('Restock')
-            .setTitle(`${EMOJIS.boost} RESTOCK ALERTS`)
-            .setDescription(
-              cfg.restockChannel
-                ? `${DIVIDER}\n${EMOJIS.tick} Alert channel → <#${cfg.restockChannel}>\n${EMOJIS.gems} \`@here\` pings on every \`/product stock\``
-                : `${DIVIDER}\n_${EMOJIS.caution} Not configured yet — \`/restock set #channel\`._`
-            ),
-        ],
-        flags: MessageFlags.Ephemeral,
-      });
+      const description = cfg.restockChannel
+        ? `${EMOJIS.tick} Alert channel → <#${cfg.restockChannel}>\n${EMOJIS.gems} \`@here\` pings on every \`/product stock\``
+        : `_${EMOJIS.caution} Not configured yet — \`/restock set #channel\`._`;
+      return respond(
+        interaction,
+        box('Restock')
+          .withoutAccent()
+          .heading(`${EMOJIS.boost} RESTOCK ALERTS`)
+          .rule()
+          .text(description)
+          .payload({ flags: MessageFlags.Ephemeral })
+      );
     }
 
     // clear

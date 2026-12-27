@@ -18,7 +18,7 @@ const {
   TextInputBuilder,
   TextInputStyle,
   EmbedBuilder, MessageFlags } = require('discord.js');
-const { respond } = require('../../utils/box');
+const { respond, box } = require('../../utils/box');
 
 const db = require('../../utils/database');
 const { baseEmbed, successEmbed, errorEmbed, colors, DIVIDER } = require('../../utils/embeds');
@@ -243,16 +243,19 @@ async function addStock(interaction, id, qty) {
   logger.info(`Stock added: ${product.id} +${qty} → ${updated.stock}`);
   await notifyRestock(interaction.guild, updated, qty);
 
-  return respond(interaction, {
-    embeds: [
-      successEmbed(
-        'Products',
-        'Stock Updated',
-        `**${updated.name}** (+${qty})\nTotal available: **${updated.stock}**\nRestock alert sent${db.config.load().restockChannel ? ' to the restock channel' : ' (no restock channel set — `/restock set`)'}.`
-      ),
-    ],
-    flags: MessageFlags.Ephemeral,
-  });
+  return respond(
+    interaction,
+    box('Products')
+      .withoutAccent()
+      .heading(`${EMOJIS.check} Stock Updated`)
+      .rule()
+      .text(
+        `**${updated.name}** (+${qty})\n` +
+          `Total available: **${updated.stock}**\n` +
+          `Restock alert sent${db.config.load().restockChannel ? ' to the restock channel' : ' (no restock channel set — `/restock set`)'}.`
+      )
+      .payload({ flags: MessageFlags.Ephemeral })
+  );
 }
 
 async function listProducts(interaction) {
