@@ -16,6 +16,7 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  StringSelectMenuBuilder,
 } = require('discord.js');
 const { respond, boxify, box, loadingPayload } = require('../../utils/box');
 
@@ -47,6 +48,13 @@ const TIMER_MS = {
   '24h': 864e5,
 };
 
+/** Shared button/select entry point for opening a private ticket. */
+async function openFromInteraction(interaction, reason) {
+  await respond(interaction, loadingPayload('Opening your private ticket…'));
+  return openTicket(interaction.user, interaction.guild, interaction.channel, reason, (p) =>
+    respond(interaction, { ...p, flags: MessageFlags.Ephemeral })
+  );
+}
 
 module.exports = {
   category: 'Utility',
@@ -207,45 +215,133 @@ module.exports = {
     return openTicket(message.author, message.guild, message.channel, reason, (p) => respond(message, p));
   },
 
-  /** Button path — `ticket:open` (support panel + verify shortcut). */
-  async openFromButton(interaction) {
-    await respond(interaction, loadingPayload('Opening your private ticket…'));
-    return openTicket(interaction.user, interaction.guild, interaction.channel, 'Support (panel)', (p) =>
-      respond(interaction, { ...p, flags: MessageFlags.Ephemeral })
-    );
+  /** Button path — support, partnership and staff-application tickets. */
+  async openFromButton(interaction, reason = 'Support (panel)') {
+    return openFromInteraction(interaction, reason);
   },
+
+  /** Product dropdown path — `ticket:product`. */
+  async handleSelect(interaction) {
+    if (interaction.customId !== 'ticket:product') {
+      return respond(interaction, {
+        embeds: [errorEmbed('Tickets', 'Unknown Menu', 'This ticket menu is not handled.')],
+        flags: MessageFlags.Ephemeral,
+      });
+    }
+
+    const value = interaction.values?.[0];
+    if (!value) {
+      return respond(interaction, {
+        embeds: [errorEmbed('Tickets', 'Nothing Selected', 'Pick a product first.')],
+        flags: MessageFlags.Ephemeral,
+      });
+    }
+
+    if (value === 'general') return openFromInteraction(interaction, 'General Support');
+    if (!value.startsWith('product:')) {
+      return respond(interaction, {
+        embeds: [errorEmbed('Tickets', 'Invalid Product', 'That product option is no longer available.')],
+        flags: MessageFlags.Ephemeral,
+      });
+    }
+
+    const productId = value.slice('product:'.length);
+    const product = (db.products.load().products || []).find((p) => String(p.id) === productId);
+    if (!product) {
+      return respond(interaction, {
+        embeds: [errorEmbed('Tickets', 'Product Not Found', 'That product no longer exists. Ask an admin to refresh the panel.')],
+        flags: MessageFlags.Ephemeral,
+      });
+    }
+    return openFromInteraction(interaction, `Product: ${product.name} (${product.id})`);
+  },
+
+  /** Rules button — an ephemeral card using the reference panel's safety note. */
+  async showRules(interaction) {
+    return respond(interaction, ticketRulesPayload());
+  },
+
+  ticketPanelPayload,
 };
 
-/** PUBLIC container panel — premium layout, seen by everyone (image-48 → v2). */
-const TICKET_BANNER = 'ticket-banner.png';
+/** PUBLIC container panel — NG Mart ticket-centre layout (image-54). */
+const TICKET_BANNER = 'ngmart-ticket-banner.png';
+const TICKET_ACCENT = 0x8b5cf6;
+
+function productOptions() {
+  const products = (db.products.load().products || []).filter((p) => p && p.id).slice(0, 25);
+  if (!products.length) {
+    return [
+      {
+        label: 'General Support',
+        value: 'general',
+        description: 'Open a private support ticket',
+      },
+    ];
+  }
+  return products.map((product) => ({
+    label: String(product.name || product.id).slice(0, 100),
+    value: `product:${product.id}`.slice(0, 100),
+    description: String(product.category || 'Private purchase').slice(0, 100),
+  }));
+}
+
+function productSelectRow() {
+  return new ActionRowBuilder().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId('ticket:product')
+      .setPlaceholder('Select a product')
+      .setMinValues(1)
+      .setMaxValues(1)
+      .addOptions(productOptions())
+  );
+}
+
+function ticketButton(customId, label, style, emoji) {
+  return new ButtonBuilder()
+    .setCustomId(customId)
+    .setLabel(label)
+    .setStyle(style)
+    .setEmoji(emoji);
+}
+
+function ticketRulesPayload() {
+  return box('Tickets')
+    .accent(TICKET_ACCENT)
+    .heading('📜 Ticket Rules')
+    .rule()
+    .text('Read the rules first. Never send passwords or OTPs.')
+    .payload({ flags: MessageFlags.Ephemeral });
+}
 
 function ticketPanelPayload() {
   return box('Tickets')
-    .heading(`${EMOJIS.ticket} Nexcord - Support`)
-    .rule()
+    .accent(TICKET_ACCENT)
     .image(TICKET_BANNER)
+    .softRule()
+    .heading('💜 How can we help?')
+    .text('Choose a product to start a private purchase ticket.')
+    .row(productSelectRow())
     .rule()
-    .quote('Need a hand? Open a **private ticket** — staff will be with you shortly.')
-    .rule()
-    .text(
-      [
-        `🛡️ **100% Private** — only you and the staff can see your ticket.`,
-        `👥 **Real Staff** — verified helpers will help you out.`,
-        `⚡ **Fast Response** — most tickets get a reply within minutes.`,
-      ].join('\n')
+    .section(
+      '**General support**\nQuestions or order issues',
+      ticketButton('ticket:open', 'Support', ButtonStyle.Primary, '⚡')
     )
     .rule()
-    .text(
-      `**🛍️ Buy Services　·　🎧 Support　·　💬 And More**\n_Everything sorted in one private ticket — press the button below._`
+    .section(
+      '**Partnerships**\nWork with NG Mart',
+      ticketButton('ticket:partner', 'Partner', ButtonStyle.Secondary, '💛')
     )
     .rule()
+    .section(
+      '**Staff applications**\nApply to join our team',
+      ticketButton('ticket:apply', 'Apply', ButtonStyle.Secondary, '🛠️')
+    )
+    .rule()
+    .text('Read the rules first. Never send passwords or OTPs.')
     .row(
       new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId('ticket:open')
-          .setLabel('Open Ticket')
-          .setStyle(ButtonStyle.Success)
-          .setEmoji(EMOJIS.ticket)
+        ticketButton('ticket:rules', 'Rules', ButtonStyle.Secondary, '📜')
       )
     )
     .payload();

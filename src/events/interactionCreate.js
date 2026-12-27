@@ -57,6 +57,7 @@ module.exports = {
         const ns = interaction.customId.split(':')[0];
         if (ns === 'store') return await require('../panels/storePanel').handleSelect(interaction);
         if (ns === 'help') return await require('../commands/Utility/help').handleSelect(interaction);
+        if (ns === 'ticket') return await require('../commands/Utility/ticket').handleSelect(interaction);
         return respond(interaction, {
           embeds: [errorEmbed('System', 'Unknown Menu', 'This menu is not handled.')],
           flags: MessageFlags.Ephemeral,

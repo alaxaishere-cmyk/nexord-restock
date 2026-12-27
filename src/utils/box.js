@@ -20,6 +20,7 @@ const {
   SeparatorBuilder,
   MediaGalleryBuilder,
   FileBuilder,
+  SectionBuilder,
 } = require('@discordjs/builders');
 const { colors, DIVIDER, assetExists, assetFile } = require('./embeds');
 const { MessageFlags } = require('discord.js');
@@ -72,6 +73,21 @@ class Box {
   /** Raw markdown block. */
   text(content) {
     this.container.addTextDisplayComponents(td(content));
+    return this;
+  }
+
+  /** Set the container accent color (for brand-specific panels). */
+  accent(color) {
+    this.container.setAccentColor(color);
+    return this;
+  }
+
+  /** Text + button accessory row (Components V2 section, type 9). */
+  section(content, button) {
+    const section = new SectionBuilder()
+      .addTextDisplayComponents(td(content))
+      .setButtonAccessory(button);
+    this.container.addSectionComponents(section);
     return this;
   }
 
