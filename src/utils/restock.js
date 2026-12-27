@@ -138,7 +138,15 @@ async function notifyRestock(guild, product, amountAdded) {
     const payload = { embeds: [embed], components: [row] };
     if (files.length) payload.files = files;
 
-    await channel.send(boxify(payload));
+    try {
+      await channel.send(boxify(payload));
+    } catch (containerError) {
+      // Keep the restock notification useful if a Discord/V2 payload is
+      // rejected (for example by an older gateway or a channel-specific
+      // components setting). A legacy embed is still a valid alert.
+      logger.warn(`Restock container fallback for ${product.name}: ${containerError.message}`);
+      await channel.send({ embeds: [embed], components: [row], files });
+    }
     logger.info(`Restock alert sent for ${product.name} (+${amountAdded}).`);
   } catch (err) {
     logger.error('Failed to send restock alert', err);

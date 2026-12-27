@@ -14,8 +14,12 @@ module.exports = {
   data: new SlashCommandBuilder().setName('ping').setDescription('Check bot latency and health'),
 
   async execute(interaction) {
-    const sent = await respond(interaction, { content: 'Pinging…', fetchReply: true, flags: MessageFlags.Ephemeral });
-    const roundtrip = sent.createdTimestamp - interaction.createdTimestamp;
+    // Do not depend on reply()/fetchReply() returning a Message. Some
+    // interaction response shapes do not expose createdTimestamp, which used
+    // to turn a successful Pinging reply into the global Something Broke error.
+    const startedAt = Date.now();
+    await respond(interaction, { content: 'Pinging…', flags: MessageFlags.Ephemeral });
+    const roundtrip = Math.max(0, Date.now() - startedAt);
     return respond(interaction, {
       embeds: [
         baseEmbed('System')
