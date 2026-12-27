@@ -6,8 +6,8 @@
  *
  * Auto path (all command replies):
  *   respond(interaction, { embeds: [...], components: [...], flags })
- *     → boxified container payload (state-aware reply/editReply, flags stripped
- *       on edits and on plain-message targets)
+ *     → boxified container payload (state-aware reply/editReply; Ephemeral
+ *       stripped on edits/plain targets, V2 retained on edits)
  *
  * Hand-crafted path (showpiece panels):
  *   box('Store').heading('👑 ...').rule().text(...).image('banner.png')
@@ -244,8 +244,9 @@ function boxify(payload = {}) {
 }
 
 /**
- * State-aware boxed reply: picks reply/editReply, strips interaction-only
- * flags when editing or when the target is a plain message wrapper.
+ * State-aware boxed reply: picks reply/editReply, strips Ephemeral when
+ * editing or when the target is a plain message wrapper, and retains the
+ * Components V2 flag required by container edits.
  */
 function respond(target, payload = {}) {
   if (!payload || typeof payload !== 'object') return target.reply(payload);
@@ -264,7 +265,11 @@ function respond(target, payload = {}) {
   }
   if (target.deferred || target.replied) {
     const { flags, ephemeral, ...rest } = boxed;
-    return target.editReply(rest);
+    // Ephemeral is an interaction-reply-only flag. Components V2, on the
+    // other hand, must remain on every edit or Discord rejects type-17
+    // containers as though they were legacy action rows.
+    const editFlags = (Number(flags) || 0) & ~MessageFlags.Ephemeral;
+    return target.editReply(editFlags ? { ...rest, flags: editFlags } : rest);
   }
   return target.reply(boxed);
 }
