@@ -745,7 +745,7 @@ async function handleButton(interaction) {
   const action = interaction.customId.split(':')[1];
   if (action === 'open') return require('../commands/Utility/ticket').openFromButton(interaction);
   if (action === 'partner') {
-    return require('../commands/Utility/ticket').openFromButton(interaction, 'Partnership — Work with NG Mart');
+    return require('../commands/Utility/ticket').openFromButton(interaction, 'Partnership — Work with Nexcord');
   }
   if (action === 'apply') {
     return require('../commands/Utility/ticket').openFromButton(interaction, 'Staff Application — Apply to join our team');
