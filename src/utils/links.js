@@ -28,7 +28,9 @@ function storeUrl(guild) {
       if (ch) return `https://discord.com/channels/${guild.id}/${ch.id}`;
     }
   }
-  return 'https://discord.com/channels/@me';
+  // A guild link is a valid fallback for the restock Buy button; @me is not
+  // a storefront and some Discord clients reject it as a link-button target.
+  return guild?.id ? `https://discord.com/channels/${guild.id}` : 'https://discord.com';
 }
 
 module.exports = { storeUrl };

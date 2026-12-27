@@ -13,7 +13,11 @@ const { EMOJIS } = require('../../utils/emojis');
 // (EMOJIS used in premium embed titles)
 
 async function setChannel(interaction, channel) {
-  if (channel.type !== ChannelType.GuildText && !channel.isTextBased()) {
+  const textBased = channel && (
+    channel.type === ChannelType.GuildText ||
+    (typeof channel.isTextBased === 'function' && channel.isTextBased())
+  );
+  if (!channel?.id || !textBased) {
     return respond(interaction, {
       embeds: [errorEmbed('Restock', 'Invalid Channel', 'Pick a text channel.')],
       flags: MessageFlags.Ephemeral,
@@ -33,6 +37,38 @@ async function setChannel(interaction, channel) {
     ],
     flags: MessageFlags.Ephemeral,
   });
+}
+
+/**
+ * Channel options can be unresolved when Discord does not include the
+ * resolved channel in the interaction payload. Resolve the raw option value
+ * from the guild instead of passing null into the channel validator.
+ */
+async function resolveChannel(interaction) {
+  const direct = typeof interaction.options.getChannel === 'function'
+    ? interaction.options.getChannel('channel')
+    : null;
+  if (direct) return direct;
+
+  const option = typeof interaction.options.get === 'function'
+    ? interaction.options.get('channel')
+    : null;
+  const channelId = option?.value;
+  const channels = interaction.guild?.channels;
+  if (!channelId || !channels) return null;
+
+  const cached = typeof channels.cache?.get === 'function'
+    ? channels.cache.get(channelId)
+    : null;
+  if (cached) return cached;
+  if (typeof channels.fetch === 'function') {
+    try {
+      return await channels.fetch(channelId);
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 module.exports = {
@@ -56,7 +92,7 @@ module.exports = {
     const sub = interaction.options.getSubcommand();
     const cfg = db.config.load();
 
-    if (sub === 'set') return setChannel(interaction, interaction.options.getChannel('channel'));
+    if (sub === 'set') return setChannel(interaction, await resolveChannel(interaction));
 
     if (sub === 'show') {
       return respond(interaction, {
