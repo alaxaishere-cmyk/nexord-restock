@@ -14,6 +14,23 @@ const logger = require('./utils/logger');
 const autoSetup = require('./utils/autoSetup');
 const { loadCommands } = require('./handlers/commandHandler');
 const { loadEvents } = require('./handlers/eventHandler');
+const {
+  acquireInstanceLock,
+  releaseInstanceLock,
+  getLockOwner,
+} = require('./utils/instanceLock');
+
+let instanceLockHeld = false;
+let bootstrapInProgress = false;
+let bootstrapCompleted = false;
+
+function releaseLock() {
+  if (!instanceLockHeld) return;
+  releaseInstanceLock();
+  instanceLockHeld = false;
+}
+
+process.once('exit', releaseLock);
 
 /* ------------------------------------------------ global error handlers */
 
@@ -46,6 +63,28 @@ async function loginWithRetry(client, attempt = 1) {
 /* ------------------------------------------------------------- bootstrap */
 
 async function bootstrap() {
+  if (bootstrapInProgress || bootstrapCompleted) return;
+  bootstrapInProgress = true;
+
+  try {
+    if (!instanceLockHeld) {
+      if (!acquireInstanceLock()) {
+        const owner = getLockOwner();
+        logger.warn(
+          `Another Nexcord instance is already running${owner ? ` (PID ${owner})` : ''}; duplicate start skipped.`
+        );
+        return;
+      }
+      instanceLockHeld = true;
+    }
+    await bootstrapClient();
+    bootstrapCompleted = true;
+  } finally {
+    bootstrapInProgress = false;
+  }
+}
+
+async function bootstrapClient() {
   // 1. Make sure every data file / folder exists.
   autoSetup();
 
@@ -84,6 +123,7 @@ async function bootstrap() {
     } catch {
       /* ignore */
     }
+    releaseLock();
     process.exit(0);
   };
   process.once('SIGINT', () => shutdown('SIGINT'));
