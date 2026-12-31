@@ -13,6 +13,7 @@
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { getLockOwner, isPidAlive } = require('../src/utils/instanceLock');
 
 const ROOT = path.join(__dirname, '..');
 const PID_FILE = path.join(ROOT, '.bot.pid');
@@ -28,16 +29,18 @@ function readPid() {
   }
 }
 
-function alive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
+const alive = isPidAlive;
 
 function start() {
+  // Prefer the singleton owner over a stale or incorrect daemon PID file.
+  const lockOwner = getLockOwner();
+  if (lockOwner && alive(lockOwner)) {
+    fs.writeFileSync(PID_FILE, `${lockOwner}\n`);
+    console.log(`✔ Bot already running (PID ${lockOwner}).`);
+    console.log('  Stop it first with: npm run stop');
+    return 0;
+  }
+
   const pid = readPid();
   if (pid && alive(pid)) {
     console.log(`✔ Bot already running (PID ${pid}).`);
@@ -67,7 +70,14 @@ function start() {
 }
 
 async function stop() {
-  const pid = readPid();
+  let pid = readPid();
+  if (!pid || !alive(pid)) {
+    const lockOwner = getLockOwner();
+    if (lockOwner && alive(lockOwner)) {
+      pid = lockOwner;
+      fs.writeFileSync(PID_FILE, `${pid}\n`);
+    }
+  }
   if (!pid || !alive(pid)) {
     console.log('• Bot is not running.');
     try {

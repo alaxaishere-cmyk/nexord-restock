@@ -20,6 +20,10 @@ function walk(dir) {
 }
 
 async function loadEvents(client) {
+  // A retry or an accidental second bootstrap must not register the same
+  // gateway listeners twice on one client.
+  if (client.__nexordEventsLoaded) return client.__nexordEventCount || 0;
+
   const eventsDir = path.join(__dirname, '..', 'events');
   let loaded = 0;
 
@@ -47,6 +51,8 @@ async function loadEvents(client) {
     }
   }
 
+  client.__nexordEventsLoaded = true;
+  client.__nexordEventCount = loaded;
   logger.info(`Loaded ${loaded} event listener(s).`);
   return loaded;
 }
